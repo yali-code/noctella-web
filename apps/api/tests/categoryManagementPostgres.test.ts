@@ -1,12 +1,22 @@
-﻿import { afterEach, beforeEach, describe, expect, it } from "vitest";
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCategory, updateCategory, deleteCategory, getCategoryById, archiveCategory, restoreCategory } from "../src/services/categories";
 import { createPostgresTestDb, postgresTestConfigured, type PostgresTestDb } from "./postgresTestDb";
 
 // Runs only against the existing explicitly disposable test-DB harness. Never falls back to DATABASE_URL.
 describe.skipIf(!postgresTestConfigured)("category management PostgreSQL runtime", () => {
   let harness: PostgresTestDb;
-  beforeEach(async () => { process.env.DATABASE_DRIVER = "postgres"; harness = await createPostgresTestDb(); }, 60000);
-  afterEach(async () => { if (harness) await harness.close(); delete process.env.DATABASE_DRIVER; });
+  beforeEach(async () => {
+    harness = await createPostgresTestDb();
+    vi.stubEnv("DATABASE_DRIVER", "postgres");
+    vi.stubEnv("DATABASE_URL", process.env.POSTGRES_TEST_DATABASE_URL);
+  }, 60000);
+  afterEach(async () => {
+    try {
+      if (harness) await harness.close();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   const create = (name: string, parentId?: string, isActive = true) => createCategory(harness.db as any, { name, parentId, displayOrder: 0, isActive });
   it("preserves hierarchy, detach, Archive/Restore and serializes opposite reparenting", async () => {
     const db = harness.db as any, parent = await create("Cameras & Optics"), child = await create("Digital Cameras", parent.id);
