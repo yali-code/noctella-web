@@ -106,3 +106,7 @@ export async function restoreCategory(db: DbClient, id: string): Promise<Categor
   await restoreCategoryUseCase(productWriteUseCaseContext(db), id);
   return getCategoryById(db, id);
 }
+
+export async function deleteCategory(db: DbClient, id: string): Promise<void> {
+  await createProductWriteServiceContextForDb(db).repositories.categories.delete(id);
+}

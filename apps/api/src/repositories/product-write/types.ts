@@ -60,6 +60,7 @@ export type SynchronousProductWriteRepository = {
     : ProductWriteRepository[Key];
 };
 export interface CategoryWriteRepository {
+  delete(id: string): Promise<{ id: string }>;
   create(input: CreateCategoryInput): Promise<{ id: string }>;
   update(input: UpdateCategoryInput): Promise<{ id: string }>;
   existsByName(name: string, excludeId?: string): Promise<boolean>;
