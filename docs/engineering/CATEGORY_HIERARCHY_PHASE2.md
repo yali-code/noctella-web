@@ -178,3 +178,14 @@ No existing production category, product ID/SKU, inventory, stock movement, Invo
 Cost Set, accounting/PDF report, Photo Master/publication workflow, payment,
 shipping, SEO slug/canonical URL, Render configuration or billing was modified.
 No database migration, destructive data operation or remote push was performed.
+
+## Authorized remote verification follow-up
+
+The owner authorized push and PR creation after verifying clean implementation HEAD
+`539411aad5347e996b312bda4250857f815fdb19`. The existing test:postgres command now
+includes categoryHierarchyCatalog.test.ts (four PostgreSQL cases) alongside the
+three existing postgresPublicCatalogSprint154.test.ts cases. CI checkout is pinned
+to the PR head SHA (or github.sha outside PRs), making tested source provenance
+explicit. These CI-only wiring changes do not alter category runtime behavior.
+Successful local suites were not repeated. Remote results belong to the exact PR
+head and will be reported after CI finishes. No merge or deployment authorized.
