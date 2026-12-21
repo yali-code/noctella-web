@@ -19,6 +19,7 @@ import { executePurchaseCommand, executeSupplierCommand, getPurchase, getPurchas
 import { addConsent, addNote, createCustomer, executeMerge, getConsents, getCustomer, getPreferences, getStatistics, listCustomers, listNotes, mergeCandidates, related, setPreferences, tagCustomer, timeline, updateCustomer } from "../services/erpCustomerBridge";
 import * as warehouse from "../services/erpWarehouseBridge";
 import * as reports from "../services/erpReportsAnalyticsBridge";
+import { stockReceiptsReport, salesActivityReport } from "../services/datedReports";
 import { getProductCostBreakdown, addInvoiceIntakeFile, approveInvoiceCostSet, cancelInvoiceCostSet, cancelInvoiceIntake, createInvoiceCostSet, extractInvoiceIntake, getInvoiceCostSet, getInvoiceIntakeFile, listInvoiceCostSetProductCandidates, listInvoiceCostSets, previewInvoiceCostSetAllocation, reviewInvoiceIntake, setInvoiceCostSetProducts, setInvoiceIntakeBankDebit } from "../services/invoiceIntakes";
 import { INVOICE_FILE_MAX_BYTES, INVOICE_FILE_SIZE_MESSAGE } from "../services/invoiceFileGuard";
 import { BadRequestError } from "../services/errors";
@@ -56,6 +57,8 @@ router.post("/migration/manifest-preview", requireErp, async (req:any, res) => {
 
 router.get("/reports/capabilities", requireErp, (_req, res) => res.json(reports.capabilities()));
 router.get("/reports/dashboard", requireErp, async (req:any, res) => { try { res.json(await reports.dashboard(db, req.query)); } catch (err) { handleRouteError(err, res); } });
+router.get("/reports/stock-receipts", requireErp, async(req:any,res)=>{try{res.json(await stockReceiptsReport(db,req.query));}catch(err){handleRouteError(err,res);}});
+router.get("/reports/sales-activity", requireErp, async(req:any,res)=>{try{res.json(await salesActivityReport(db,req.query));}catch(err){handleRouteError(err,res);}});
 router.get("/reports/inventory", requireErp, async (req:any, res) => { try { res.json(await reports.inventoryReport(db, req.query)); } catch (err) { handleRouteError(err, res); } });
 router.get("/reports/inventory/aging", requireErp, async (req:any, res) => { try { res.json(await reports.stockAging(db, req.query)); } catch (err) { handleRouteError(err, res); } });
 router.get("/reports/inventory/readiness", requireErp, async (req:any, res) => { try { res.json(await reports.inventoryReport(db, req.query)); } catch (err) { handleRouteError(err, res); } });
