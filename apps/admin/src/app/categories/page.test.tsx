@@ -89,4 +89,30 @@ describe("category management screen", () => {
     await waitFor(() => expect(within(row("Empty category")).getByRole("button", { name: "Archive" })).toBeEnabled());
     expect(api.post).toHaveBeenCalledWith("/api/categories/empty/archive", {});expect(api.post).toHaveBeenCalledWith("/api/categories/empty/restore", {});
   });
+  it("renders roots then their ordered children with multiple nesting levels", async () => {
+    records = [
+      { ...category("other", "Other"), displayOrder: 1 },
+      { ...category("digital", "Digital Cameras", "cameras"), displayOrder: 1 },
+      category("compact", "Compact Cameras", "digital"), category("cameras", "Cameras & Optics"), category("lenses", "Lenses", "cameras"),
+    ];
+    await load();
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows.map(row => row.children[0].textContent)).toEqual(["Cameras & Optics", "Lenses", "Digital Cameras", "Compact Cameras", "Other"]);
+    expect(rows.map(row => row.getAttribute("data-category-depth"))).toEqual(["0", "1", "1", "2", "0"]);
+    expect(rows[3].children[0]).toHaveStyle({ paddingInlineStart: "48px" });
+    expect(within(rows[0]).getByRole("button", { name: "Add subcategory" })).toBeEnabled();
+  });
+  it("keeps archived, orphaned and cyclic records visible with repairable parent choices", async () => {
+    records = [category("orphan", "Orphan", "missing"), category("a", "Cycle A", "b"), category("b", "Cycle B", "a"), category("archived", "Archived root", undefined, false)];
+    await load(); expect(screen.getAllByRole("row")).toHaveLength(5);
+    expect(screen.getByText("Unavailable parent - edit to repair")).toBeInTheDocument();
+    expect(screen.getByText("Invalid hierarchy - edit to repair")).toBeInTheDocument();
+    expect(within(row("Archived root")).getByRole("button", { name: "Restore" })).toBeEnabled();
+    const orphanRow = screen.getByText("Unavailable parent - edit to repair").closest("tr")!;
+    fireEvent.click(within(orphanRow).getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Parent Category"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(api.put).toHaveBeenLastCalledWith("/api/categories/orphan", expect.objectContaining({ parentId: null })));
+  });
+
 });

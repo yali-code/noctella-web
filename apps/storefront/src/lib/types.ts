@@ -57,6 +57,8 @@ export interface PublicProductDetail extends PublicProduct {
 }
 
 export interface PublicCategory {
+  parentId?: string;
+  displayOrder?: number;
   id: string;
   name: string;
   slug: string;
@@ -64,6 +66,11 @@ export interface PublicCategory {
   displayImageUrl?: string;
   seoTitle?: string;
   metaDescription?: string;
+}
+
+export interface PublicCategoryDetail extends PublicCategory {
+  ancestors?: PublicCategory[];
+  children?: PublicCategory[];
 }
 
 export interface PublicCollection {
