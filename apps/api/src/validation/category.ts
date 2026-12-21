@@ -4,7 +4,7 @@ const baseCategorySchema = z.object({
   name: z.string().min(1, "Name is required"),
   slug: z.string().min(1).optional(),
   description: z.string().optional(),
-  parentId: z.string().min(1).optional(),
+  parentId: z.string().min(1).nullable().optional(),
   displayImageUrl: z.string().optional(),
   seoTitle: z.string().optional(),
   metaDescription: z.string().optional(),

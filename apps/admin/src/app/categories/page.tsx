@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { categoryParentOptions } from "@/lib/categoryParentOptions";
 import type { Category, PaginatedResult } from "@/lib/types";
 
 interface FormState {
@@ -35,10 +36,25 @@ export default function CategoriesPage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const parents = categoryParentOptions(categories, form.id);
 
   async function refresh() {
-    const res = await api.get<PaginatedResult<Category>>("/api/categories?pageSize=100&includeInactive=true");
-    setCategories(res.items);
+    setLoaded(false);
+    const items: Category[] = [];
+    let page = 1;
+    while (true) {
+      const res = await api.get<PaginatedResult<Category>>(
+        `/api/categories?pageSize=100&includeInactive=true&page=${page}`,
+      );
+      items.push(...res.items);
+      if (items.length >= res.total) break;
+      if (!res.items.length) throw new Error("Category list changed while loading. Please reload.");
+      page++;
+    }
+    setCategories(items);
+    setLoaded(true);
   }
 
   useEffect(() => {
@@ -49,7 +65,24 @@ export default function CategoriesPage() {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
+  function revealForm() {
+    queueMicrotask(() => {
+      formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      formRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    });
+  }
+
+  function addSubcategory(parent: Category) {
+    setError(null);
+    setFieldErrors({});
+    setForm({ ...emptyForm, parentId: parent.id });
+    revealForm();
+  }
+
   function edit(category: Category) {
+    setError(null);
+    setFieldErrors({});
+    revealForm();
     setForm({
       id: category.id,
       name: category.name,
@@ -73,7 +106,7 @@ export default function CategoriesPage() {
       name: form.name,
       slug: form.slug || undefined,
       description: form.description || undefined,
-      parentId: form.parentId || undefined,
+      parentId: form.parentId || null,
       displayImageUrl: form.displayImageUrl || undefined,
       seoTitle: form.seoTitle || undefined,
       metaDescription: form.metaDescription || undefined,
@@ -105,17 +138,34 @@ export default function CategoriesPage() {
   }
 
   async function toggleActive(category: Category) {
-    if (category.isActive) {
-      await api.post(`/api/categories/${category.id}/archive`, {});
-    } else {
-      await api.post(`/api/categories/${category.id}/restore`, {});
-    }
-    await refresh();
+    setSaving(true);
+    setError(null);
+    try {
+      await api.post(`/api/categories/${category.id}/${category.isActive ? "archive" : "restore"}`, {});
+      if (form.id === category.id) setForm(prev => ({ ...prev, isActive: !category.isActive }));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update category.");
+    } finally { setSaving(false); }
+  }
+
+  async function remove(category: Category) {
+    if (!window.confirm(`Permanently delete "${category.name}"? Only categories without linked products or children can be deleted. This cannot be undone.`)) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.delete(`/api/categories/${category.id}`);
+      if (form.id === category.id || form.parentId === category.id) setForm(emptyForm);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to delete category.");
+    } finally { setSaving(false); }
   }
 
   return (
     <div>
       <h1>Categories</h1>
+      {error && <p role="alert" style={{ color: "#c86a6a" }}>{error}</p>}
       <hr className="noctella-divider" style={{ margin: "16px 0 24px" }} />
 
       <div style={{ display: "flex", gap: 32 }}>
@@ -124,6 +174,7 @@ export default function CategoriesPage() {
             <thead>
               <tr style={{ textAlign: "left", borderBottom: "1px solid var(--noctella-antique-gold)" }}>
                 <th style={thStyle}>Name</th>
+                <th style={thStyle}>Parent</th>
                 <th style={thStyle}>Slug</th>
                 <th style={thStyle}>Order</th>
                 <th style={thStyle}>Active</th>
@@ -134,14 +185,21 @@ export default function CategoriesPage() {
               {categories.map((c) => (
                 <tr key={c.id} style={{ borderBottom: "1px solid rgba(122,106,79,0.3)" }}>
                   <td style={tdStyle}>{c.name}</td>
+                  <td style={tdStyle}>{categories.find(parent => parent.id === c.parentId)?.name ?? (c.parentId ? "Unavailable parent" : "None (top-level)")}</td>
                   <td style={tdStyle}>{c.slug}</td>
                   <td style={tdStyle}>{c.displayOrder}</td>
                   <td style={tdStyle}>{c.isActive ? "Yes" : "No"}</td>
                   <td style={tdStyle}>
-                    <button style={linkButtonStyle} onClick={() => edit(c)}>
+                    <button style={linkButtonStyle} disabled={saving} onClick={() => edit(c)}>
                       Edit
                     </button>
-                    <button style={linkButtonStyle} onClick={() => toggleActive(c)}>
+                    <button style={linkButtonStyle} disabled={saving} onClick={() => addSubcategory(c)}>
+                      Add subcategory
+                    </button>
+                    <button style={linkButtonStyle} disabled={saving} onClick={() => remove(c)}>
+                      Delete
+                    </button>
+                    <button style={linkButtonStyle} disabled={saving} onClick={() => toggleActive(c)}>
                       {c.isActive ? "Archive" : "Restore"}
                     </button>
                   </td>
@@ -152,12 +210,12 @@ export default function CategoriesPage() {
         </div>
 
         <form
+          ref={formRef}
           onSubmit={handleSubmit}
           className="noctella-panel"
           style={{ width: 340, padding: 20, display: "flex", flexDirection: "column", gap: 12 }}
         >
           <h3 style={{ margin: 0 }}>{form.id ? "Edit Category" : "New Category"}</h3>
-          {error && <p style={{ color: "#c86a6a", fontSize: 13 }}>{error}</p>}
           <Field label="Name" error={fieldErrors.name}>
             <input style={inputStyle} value={form.name} onChange={(e) => set("name", e.target.value)} />
           </Field>
@@ -171,8 +229,11 @@ export default function CategoriesPage() {
               onChange={(e) => set("description", e.target.value)}
             />
           </Field>
-          <Field label="Parent Category ID (optional)">
-            <input style={inputStyle} value={form.parentId} onChange={(e) => set("parentId", e.target.value)} />
+          <Field label="Parent Category" error={fieldErrors.parentId}>
+            <select style={inputStyle} value={form.parentId} disabled={!loaded || saving} onChange={(e) => set("parentId", e.target.value)}>
+              <option value="">None (top-level)</option>
+              {parents.map(parent => <option key={parent.id} value={parent.id}>{parent.label}</option>)}
+            </select>
           </Field>
           <Field label="Display Image URL">
             <input
@@ -205,7 +266,7 @@ export default function CategoriesPage() {
           <div style={{ display: "flex", gap: 8 }}>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !loaded}
               style={{
                 padding: "10px 18px",
                 background: "var(--noctella-antique-gold)",

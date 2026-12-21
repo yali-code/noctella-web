@@ -1,3 +1,4 @@
+import { categoryMutations } from "./categoryMutations";
 import { photoTimestampValues, photoTimestampFields, photoOutboxTimestampFields } from "../photoTimestamps";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
 import * as sqliteSchema from "../../db/schema.sqlite";
@@ -337,8 +338,7 @@ export function createDrizzleProductWriteRepositories(db: any, schema: typeof sq
   const bundle: ProductWriteRepositoryBundle = {
     products: productRepository as unknown as ProductWriteRepositoryBundle["products"],
     categories: {
-      async create({ values }) { await run(db.insert(categories).values(normalize(values))); return { id: String(values.id) }; },
-      async update({ id, values }) { await run(db.update(categories).set(normalize(values)).where(eq(categories.id, id))); return { id }; },
+      ...categoryMutations(db, schema, dialect),
       existsByName: (name, excludeId) => Promise.resolve(exists(categories, categories.name, name, excludeId)),
       existsBySlug: (slug, excludeId) => Promise.resolve(exists(categories, categories.slug, slug, excludeId)),
       async getVersionForUpdate(id) { return (await first(db.select({ updatedAt: categories.updatedAt }).from(categories).where(eq(categories.id, id))))?.updatedAt ?? null; },

@@ -3,6 +3,7 @@ import { requirePermission } from "../auth/permissions";
 import { db } from "../db/client";
 import {
   archiveCategory,
+  deleteCategory,
   createCategory,
   getCategoryById,
   listCategories,
@@ -66,6 +67,15 @@ router.post("/:id/restore", requirePermission("products.edit"), async (req, res)
   try {
     const category = await restoreCategory(db, req.params.id);
     res.json(category);
+  } catch (err) {
+    handleRouteError(err, res);
+  }
+});
+
+router.delete("/:id", requirePermission("products.edit"), async (req, res) => {
+  try {
+    await deleteCategory(db, req.params.id);
+    res.status(204).end();
   } catch (err) {
     handleRouteError(err, res);
   }
