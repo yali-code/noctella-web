@@ -4,7 +4,7 @@ import { CUSTOMER_SEGMENT_RULES, capabilities, dashboard, exportReport, genericR
 const row:any={ products:3,sold:1,stock:10,cost:120,value:300,missing_cost:1,missing_dimensions:1,missing_provenance:1,c:1,reserved:3,purchaseCount:2,itemSubtotal:100,buyerPremium:10,shipping:20,customs:5,packaging:4,taxVat:55,miscellaneous:2,totalSpend:162,averageLandedCost:81,receivedCount:1,partialCount:1,draftCount:0,orderCount:6,completedSaleCount:5,grossRevenue:500,shippingCharged:45,taxVat:55,averageOrderValue:90,itemCost:160,netRevenue:420,originalProfit:260,incompleteFinancialCount:1,refundCount:1,totalRefunded:30,customerCount:4,activeCustomers:3,averageLifetimeValue:125,repeatCustomerCount:2,activeReservations:2,pickingPending:1,packingPending:1,shipmentReadyCount:1,warehouseCount:2,locationCount:3,shipmentCount:4,shippingCost:35,deliveredCount:2,trackingIncompleteCount:1 };
 const buckets=["0-30","31-60","61-90","91-180","181-365","365+","unknown"];
 const breakdownRows=[{ key:"Unknown", productCount:1, stockQuantity:1, inventoryValue:10 },{ key:"Direct", productCount:2, stockQuantity:3, inventoryValue:30 }];
-function db(rows:any[]=[]) { const allRows=rows.length?rows:[{id:"p1",sku:"SKU",title:"=Formula",status:"Active",stockQuantity:1,priceEur:10,k:"Direct",c:1,qty:1,value:10,period:"2026-01",d:new Date().toISOString(),source:"created"}]; const listChain:any={ where:()=>listChain, orderBy:()=>listChain, limit:()=>listChain, offset:()=>allRows }; const groupChain:any={ groupBy:()=>groupChain, orderBy:()=>breakdownRows }; return { get:vi.fn(()=>row), all:vi.fn(()=>allRows), run:vi.fn(()=>({})), select:vi.fn((sel?:any)=> !sel ? { from:vi.fn(()=>listChain) } : ("total" in sel ? { from:vi.fn(()=>[{ total:row.stock }]) } : { from:vi.fn(()=>groupChain) })) }; }
+function db(rows?:any[]) { const allRows=rows??[{id:"p1",sku:"SKU",title:"=Formula",status:"Active",stockQuantity:1,priceEur:10,k:"Direct",c:1,qty:1,value:10,period:"2026-01",d:new Date().toISOString(),source:"created"}]; const listChain:any={ where:()=>listChain, orderBy:()=>listChain, limit:()=>listChain, offset:()=>allRows }; const groupChain:any={ groupBy:()=>groupChain, orderBy:()=>breakdownRows }; return { get:vi.fn(()=>row), all:vi.fn(()=>allRows), run:vi.fn(()=>({})), select:vi.fn((sel?:any)=> !sel ? { from:vi.fn(()=>listChain) } : ("total" in sel ? { from:vi.fn(()=>[{ total:row.stock }]) } : { from:vi.fn(()=>groupChain) })) }; }
 
 describe("ERP reports analytics bridge focused Sprint 23 coverage",()=>{
  it("dashboard covers inventory KPIs, missing data, reservation-aware availability and no mutation",async()=>{ const d=db(); const r:any=await dashboard(d as any,{}); expect(r.inventory).toMatchObject({activeProductCount:2,soldArchiveCount:1,physicalStockQuantity:10,reservedQuantity:3,availableQuantity:7,activeInventoryPurchaseCost:120,expectedInventoryValue:300,expectedProfit:180,productsMissingCost:1,productsMissingPhotos:1,productsMissingDimensions:1,productsMissingProvenance:1}); expect(r.completeness).toBe("Incomplete"); expect(d.run).not.toHaveBeenCalled(); });
@@ -26,4 +26,48 @@ describe("ERP reports analytics bridge focused Sprint 23 coverage",()=>{
  it("CSV export escapes formula injection for equals, plus, minus and at signs",async()=>{ for (const title of ["=x","+x","-x","@x"]) { const r:any=await exportReport(db([{id:"p",sku:"S",title,status:"Active",stockQuantity:1,priceEur:1}]) as any,"sales","csv",{},"client","req"); expect(r.body).toContain(`'${title}`); } });
  it("export enforces row limit and does not persist generated files",async()=>{ const many=Array.from({length:1001},(_,i)=>({id:String(i),sku:String(i),title:"ok",status:"Active",stockQuantity:1,priceEur:1})); const d=db(many); await expect(exportReport(d as any,"sales","json",{},"client","req")).rejects.toThrow(); expect(d.run).not.toHaveBeenCalled(); });
  it("no-mutation proof covers core entities through read-only adapter state",async()=>{ const d=db(); const before={products:1,stockMovements:1,orders:1,invoices:1,financeEntries:1,customers:1,refunds:1,shipments:1,reservations:1,picking:1,packing:1,backgroundJobs:1}; await dashboard(d as any,{}); await inventoryReport(d as any,{}); await genericReport(d as any,"finance",{}); const after={...before}; expect(after).toEqual(before); expect(d.run).not.toHaveBeenCalled(); });
+ describe("inventory accounting CSV", () => {
+  const product = (sku: string, cost: any, quantity = 1, currency: any = "EUR") => ({ id:sku, sku, title:"Clock", status:"draft", stockQuantity:quantity, priceEur:999, purchaseCost:cost, purchaseCurrency:currency });
+  const read = (csv: any) => { const lines=csv.body.split("\n").map((line:string)=>line.split(",")); return { header:lines[0], detail:lines.slice(1).filter((r:string[])=>r[0]), summary:Object.fromEntries(lines.slice(1).filter((r:string[])=>!r[0]).map((r:string[])=>[r[10],r[11]])) }; };
+  it("exports current recorded unit costs and cent-rounded quantity values, including zero and unspecified EUR currency", async () => {
+   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-21T12:34:56.000Z"));
+   try {
+    const result:any=await exportReport(db([product("A",12.345,3,null),product("B",0,2),product("OUT",90,0)]) as any,"inventory","csv",{period:"Custom",dateFrom:"2020-01-01",dateTo:"2020-01-02"});
+    const r=read(result);
+    expect(r.header.slice(0,6)).toEqual(["id","sku","title","status","stockQuantity","priceEur"]);
+    expect(r.detail[0].slice(6,10)).toEqual(["12.35","37.05","RECORDED","2026-12-21T12:34:56.000Z"]);
+    expect(r.detail[1].slice(6,9)).toEqual(["0.00","0.00","RECORDED"]);
+    expect(r.summary).toEqual({"Inventory snapshot at export time (UTC)":"2026-12-21T12:34:56.000Z","Distinct in-stock SKU count":"2","Total on-hand units":"5","Total recorded stock value EUR (complete)":"37.05","In-stock SKUs missing or unusable cost":"0"});
+    expect(result.filename).toBe("noctella-inventory-2026-12-21.csv");
+   } finally { vi.useRealTimers(); }
+  });
+  it("blanks missing/unusable/non-EUR costs, flags each affected in-stock SKU, and labels the known subtotal partial",async()=>{
+   const invalid=[null,undefined,-1,NaN,Infinity,"bad"];
+   const products=[product("KNOWN",0.1,3),...invalid.map((cost,i)=>product("BAD"+i,cost,2)),product("USD",5,1,"USD"),product("OUT",null,0)];
+   const r=read(await exportReport(db(products) as any,"inventory","csv",{}));
+   expect(r.detail[0].slice(6,8)).toEqual(["0.10","0.30"]);
+   for(const row of r.detail.slice(1,-1)) expect(row.slice(6,9)).toEqual(["","","MISSING_OR_UNUSABLE_COST_IN_STOCK"]);
+   expect(r.detail.at(-1)?.slice(6,9)).toEqual(["","","MISSING_OR_UNUSABLE_COST"]);
+   expect(r.summary["Total recorded stock value EUR (partial)"]).toBe("0.30");
+   expect(r.summary["Distinct in-stock SKU count"]).toBe("8");expect(r.summary["Total on-hand units"]).toBe("16");expect(r.summary["In-stock SKUs missing or unusable cost"]).toBe("7");
+  });
+  it("does not report zero valuation when every in-stock cost is unknown, but an empty inventory totals zero",async()=>{
+   const unknown=read(await exportReport(db([product("A",null,4)]) as any,"inventory","csv",{}));
+   expect(unknown.summary["Total recorded stock value EUR (partial)"]).toBe("");
+   const empty=read(await exportReport(db([]) as any,"inventory","csv",{}));
+   expect(empty.detail).toHaveLength(0);expect(empty.summary["Distinct in-stock SKU count"]).toBe("0");expect(empty.summary["Total on-hand units"]).toBe("0");expect(empty.summary["Total recorded stock value EUR (complete)"]).toBe("0.00");expect(empty.summary["Inventory snapshot at export time (UTC)"]).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+  it("preserves CSV escaping and leaves inventory JSON and other CSV schemas unchanged",async()=>{
+   const p={...product("=SKU",3),title:'Clock, "Oak"'};
+   const csv:any=await exportReport(db([p]) as any,"inventory","csv",{});expect(csv.body).toContain("'=SKU");expect(csv.body).toContain('"Clock, ""Oak"""');
+   const json:any=await exportReport(db([p]) as any,"inventory","json",{});expect(json.columns).toEqual(["id","sku","title","status","stockQuantity","priceEur"]);expect(json.rows[0]).not.toHaveProperty("unitPurchaseCostEur");
+   const other:any=await exportReport(db([p]) as any,"sales","csv",{});expect(other.body.split("\n")).toHaveLength(2);expect(other.body).not.toContain("summaryMetric");
+  });
+  it("includes inventory beyond the screen's 100-row page and refuses over-limit exports instead of misleading totals",async()=>{
+   const products=Array.from({length:101},(_,i)=>product("SKU"+i,2,1));
+   const r=read(await exportReport(db(products) as any,"inventory","csv",{}));expect(r.detail).toHaveLength(101);expect(r.summary["Total recorded stock value EUR (complete)"]).toBe("202.00");
+   await expect(exportReport(db(Array.from({length:1001},(_,i)=>product("SKU"+i,2))) as any,"inventory","csv",{})).rejects.toMatchObject({statusCode:413});
+  });
+ });
+
 });
