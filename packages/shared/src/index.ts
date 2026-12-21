@@ -38,3 +38,5 @@ export * from "./types/socialContent";
 export * from "./publicRuntimeConfig";
 
 export * from "./types/datedReports";
+
+export * from "./categoryHierarchy";

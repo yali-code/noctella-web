@@ -1,10 +1,10 @@
-import { ProductStatus, ProductType } from "@noctella/shared";
+import { ProductStatus, ProductType, categoryHierarchy, categorySubtreeIds } from "@noctella/shared";
 import type { DbClient } from "../db/client";
 import { NotFoundError } from "./errors";
 import type { PublicProductListQuery } from "../validation/publicCatalog";
 import type { PublicWishlistResolutionInput } from "../validation/wishlistResolution";
 import { createProductReadServiceContextForDb } from "../repositories/product-read/factory";
-import type { CategoryReadProjection, CollectionReadProjection, ProductListProjection, ProductReadServiceContext } from "../repositories/product-read/types";
+import type { CategoryReadProjection, CollectionReadProjection, ProductListProjection, ProductReadServiceContext, ProductReadListQuery } from "../repositories/product-read/types";
 
 /**
  * Customer-safe product shape. Deliberately excludes internal/ERP-only
@@ -57,6 +57,8 @@ export interface PublicProduct {
 }
 
 export interface PublicCategory {
+  parentId?: string;
+  displayOrder: number;
   id: string;
   name: string;
   slug: string;
@@ -64,6 +66,11 @@ export interface PublicCategory {
   displayImageUrl?: string;
   seoTitle?: string;
   metaDescription?: string;
+}
+
+export interface PublicCategoryDetail extends PublicCategory {
+  ancestors: PublicCategory[];
+  children: PublicCategory[];
 }
 
 export interface PublicCollection {
@@ -78,6 +85,8 @@ export interface PublicCollection {
 
 function toPublicCategory(row: CategoryReadProjection): PublicCategory {
   return {
+    parentId: row.parentId ?? undefined,
+    displayOrder: row.displayOrder,
     id: row.id,
     name: row.name,
     slug: row.slug,
@@ -103,12 +112,13 @@ function toPublicCollection(row: CollectionReadProjection): PublicCollection {
 async function toPublicProduct(
   db: DbClient,
   row: ProductListProjection,
-  context?: ProductReadServiceContext,
+  context: ProductReadServiceContext,
+  categoryLookup: ReadonlyMap<string, CategoryReadProjection>,
 ): Promise<PublicProduct> {
   context ??= createProductReadServiceContextForDb(db);
   const photos = await context.repositories.photos.listPubliclyVisibleByProduct(row.id);
   const images = await context.repositories.photos.listLegacyCompatibleByProduct(row.id);
-  const cat = row.categoryId ? await context.repositories.categories.getById(row.categoryId) : undefined;
+  const cat = row.categoryId ? categoryLookup.get(row.categoryId) : undefined;
   const col = row.collectionId ? await context.repositories.collections.getById(row.collectionId) : undefined;
   return {
     id: row.id, slug: row.slug, title: row.wooProductName ?? row.title, type: row.type as ProductType, shortDescription: row.wooShortDescription ?? undefined, description: row.wooLongDescription ?? row.description ?? undefined, productStory: row.productStory ?? undefined, brand: row.brand ?? undefined, model: row.model ?? undefined, manufacturer: row.manufacturer ?? undefined, countryOfOrigin: row.countryOfOrigin ?? undefined, period: row.period ?? undefined, materials: row.materials ?? undefined, lengthValue: row.lengthValue ?? undefined, widthValue: row.widthValue ?? undefined, heightValue: row.heightValue ?? undefined, dimensionUnit: row.dimensionUnit ?? undefined, weightValue: row.weightValue ?? undefined, weightUnit: row.weightUnit ?? undefined, condition: row.condition ?? undefined, conditionDescription: row.conditionDescription ?? undefined, /* Sprint 137: non-null assertion is safe because public rows are either currently Published
@@ -122,11 +132,18 @@ async function toPublicProduct(
 }
 
 export async function listPublicProducts(db: DbClient, query: PublicProductListQuery, context?: ProductReadServiceContext) {
-  const q = { ...query, published: true };
+  const q: ProductReadListQuery = { ...query, published: true };
   context ??= createProductReadServiceContextForDb(db);
+  const hierarchy = categoryHierarchy(await context.repositories.categories.listPublic(), { publicOnly: true });
+  const categoryLookup = new Map(hierarchy.map(entry => [entry.category.id, entry.category]));
+  if (query.categorySlug) {
+    const root = hierarchy.find(entry => entry.category.slug === query.categorySlug);
+    q.categoryIds = root ? categorySubtreeIds(hierarchy, root.category.id) : [];
+    delete q.categorySlug;
+  }
   const rows = await context.repositories.products.list(q);
   const total = await context.repositories.products.count(q);
-  const items = await Promise.all(rows.map((row) => toPublicProduct(db, row, context)));
+  const items = await Promise.all(rows.map((row) => toPublicProduct(db, row, context, categoryLookup)));
   return { items, total, page: query.page, pageSize: query.pageSize };
 }
 
@@ -141,11 +158,12 @@ export async function resolvePublicWishlistProducts(
     seen.add(id);
     return true;
   });
+  const categoryLookup = await publicCategoryLookup(context);
   const items: PublicProduct[] = [];
   for (const id of ids) {
     const row = await context.repositories.products.getById(id);
     if (!row || row.status !== ProductStatus.Published || row.salePausedAt) continue;
-    items.push(await toPublicProduct(db, row, context));
+    items.push(await toPublicProduct(db, row, context, categoryLookup));
   }
   return { items };
 }
@@ -156,7 +174,7 @@ export async function getPublicProductBySlug(db: DbClient, slug: string, context
   const isActive = row?.status === ProductStatus.Published && !row.salePausedAt;
   const isArchivalSold = row?.status === ProductStatus.Sold && row.showInArchiveAfterSale;
   if (!row || (!isActive && !isArchivalSold)) throw new NotFoundError("Product not found");
-  return toPublicProduct(db, row, context);
+  return toPublicProduct(db, row, context, await publicCategoryLookup(context));
 }
 
 /** Related products: same category, published, excluding the given product, most recent first. */
@@ -169,31 +187,44 @@ export async function listRelatedProducts(
 ): Promise<PublicProduct[]> {
   if (!categoryId) return [];
   context ??= createProductReadServiceContextForDb(db);
+  const categoryLookup = await publicCategoryLookup(context);
   const rows = await context.repositories.products.list({ published: true, categoryId, excludeId: productId, sort: "newest", pageSize: limit });
-  return Promise.all(rows.map((row) => toPublicProduct(db, row, context)));
+  return Promise.all(rows.map((row) => toPublicProduct(db, row, context, categoryLookup)));
 }
 
 /** Archive / Sold Gallery: Sold status AND showInArchiveAfterSale true. */
 export async function listArchiveProducts(db: DbClient, query: { page: number; pageSize: number }, context?: ProductReadServiceContext) {
   context ??= createProductReadServiceContextForDb(db);
+  const categoryLookup = await publicCategoryLookup(context);
   const archiveQuery = { ...query, status: ProductStatus.Sold, showInArchiveAfterSale: true };
   const total = await context.repositories.products.count(archiveQuery);
   const rows = await context.repositories.products.list(archiveQuery);
-  const items = await Promise.all(rows.map((row) => toPublicProduct(db, row, context)));
+  const items = await Promise.all(rows.map((row) => toPublicProduct(db, row, context, categoryLookup)));
   return { items, total, page: query.page, pageSize: query.pageSize };
+}
+
+async function publicCategoryLookup(context: ProductReadServiceContext) {
+  const visible = categoryHierarchy(await context.repositories.categories.listPublic(), { publicOnly: true });
+  return new Map(visible.map(entry => [entry.category.id, entry.category]));
 }
 
 export async function listPublicCategories(db: DbClient, context?: ProductReadServiceContext): Promise<PublicCategory[]> {
   context ??= createProductReadServiceContextForDb(db);
-  const rows = await context.repositories.categories.listPublic();
-  return rows.map(toPublicCategory);
+  return [...(await publicCategoryLookup(context)).values()].map(toPublicCategory);
 }
 
-export async function getPublicCategoryBySlug(db: DbClient, slug: string, context?: ProductReadServiceContext): Promise<PublicCategory> {
+export async function getPublicCategoryBySlug(db: DbClient, slug: string, context?: ProductReadServiceContext): Promise<PublicCategoryDetail> {
   context ??= createProductReadServiceContextForDb(db);
-  const row = await context.repositories.categories.getBySlug(slug);
-  if (!row || !row.isActive) throw new NotFoundError("Category not found");
-  return toPublicCategory(row);
+  const lookup = await publicCategoryLookup(context);
+  const row = [...lookup.values()].find(category => category.slug === slug);
+  if (!row) throw new NotFoundError("Category not found");
+  const ancestors: PublicCategory[] = [];
+  let parent = row.parentId ? lookup.get(row.parentId) : undefined;
+  while (parent) {
+    ancestors.unshift(toPublicCategory(parent));
+    parent = parent.parentId ? lookup.get(parent.parentId) : undefined;
+  }
+  return { ...toPublicCategory(row), ancestors, children: [...lookup.values()].filter(category => category.parentId === row.id).map(toPublicCategory) };
 }
 
 export async function listPublicCollections(db: DbClient, context?: ProductReadServiceContext): Promise<PublicCollection[]> {

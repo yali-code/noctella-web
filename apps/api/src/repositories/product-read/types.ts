@@ -1,4 +1,4 @@
-export type ProductReadListQuery = { page?: number; pageSize?: number; limit?: number; offset?: number; search?: string; status?: string; type?: string; categoryId?: string; collectionId?: string; categorySlug?: string; collectionSlug?: string; published?: boolean; isFeatured?: boolean; showInArchiveAfterSale?: boolean; excludeId?: string; updatedSince?: string; sort?: string };
+export type ProductReadListQuery = { page?: number; pageSize?: number; limit?: number; offset?: number; search?: string; status?: string; type?: string; categoryId?: string; categoryIds?: string[]; collectionId?: string; categorySlug?: string; collectionSlug?: string; published?: boolean; isFeatured?: boolean; showInArchiveAfterSale?: boolean; excludeId?: string; updatedSince?: string; sort?: string };
 
 type Nullable<T> = T | null;
 export type ProductBaseReadProjection = {

@@ -1,5 +1,6 @@
 "use client";
 
+import { categoryHierarchy } from "@noctella/shared";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
@@ -167,8 +168,8 @@ function ShopPageContent() {
               onChange={(event) => navigate(withShopBrowseChange(browse, { category: event.target.value }))}
             >
               <option value="">All categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.slug}>{c.name}</option>
+              {categoryHierarchy(categories, { publicOnly: true }).map(({ category: c, depth }) => (
+                <option key={c.id} value={c.slug}>{`${"- ".repeat(depth)}${c.name}`}</option>
               ))}
             </select>
           </label>

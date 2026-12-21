@@ -27,6 +27,7 @@ export function createDrizzleProductReadRepositories(db: any, schema: any, diale
     if (q.status) filters.push(eq(products.status, q.status));
     if (q.type) filters.push(eq(products.type, q.type));
     if (q.categoryId) filters.push(eq(products.categoryId, q.categoryId));
+    if (q.categoryIds) filters.push(inArray(products.categoryId, q.categoryIds));
     if (q.collectionId) filters.push(eq(products.collectionId, q.collectionId));
     if (q.published) filters.push(eq(products.status, "published"),isNull(products.salePausedAt));
     if (q.isFeatured !== undefined) filters.push(eq(products.isFeatured, storedBoolean(q.isFeatured)));

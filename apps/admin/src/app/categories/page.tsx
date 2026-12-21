@@ -1,5 +1,6 @@
 "use client";
 
+import { categoryHierarchy } from "@noctella/shared";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { categoryParentOptions } from "@/lib/categoryParentOptions";
@@ -39,6 +40,7 @@ export default function CategoriesPage() {
   const [loaded, setLoaded] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const parents = categoryParentOptions(categories, form.id);
+  const hierarchy = categoryHierarchy(categories);
 
   async function refresh() {
     setLoaded(false);
@@ -182,9 +184,12 @@ export default function CategoriesPage() {
               </tr>
             </thead>
             <tbody>
-              {categories.map((c) => (
-                <tr key={c.id} style={{ borderBottom: "1px solid rgba(122,106,79,0.3)" }}>
-                  <td style={tdStyle}>{c.name}</td>
+              {hierarchy.map(({ category: c, depth, issue }) => (
+                <tr key={c.id} data-category-depth={depth} style={{ borderBottom: "1px solid rgba(122,106,79,0.3)" }}>
+                  <td style={{ ...tdStyle, paddingInlineStart: 12 + depth * 18 }}>
+                    {c.name}
+                    {issue && <small style={{ display: "block" }}>{issue === "unavailable-parent" ? "Unavailable parent - edit to repair" : "Invalid hierarchy - edit to repair"}</small>}
+                  </td>
                   <td style={tdStyle}>{categories.find(parent => parent.id === c.parentId)?.name ?? (c.parentId ? "Unavailable parent" : "None (top-level)")}</td>
                   <td style={tdStyle}>{c.slug}</td>
                   <td style={tdStyle}>{c.displayOrder}</td>

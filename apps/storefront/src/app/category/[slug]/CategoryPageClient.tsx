@@ -1,23 +1,26 @@
 "use client";
 
+import Link from "next/link";
+import { CategoryLinks } from "@/components/CategoryLinks";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { ProductGrid } from "@/components/ProductGrid";
 import { taxonomyBrowseHref } from "@/lib/taxonomyBrowseParams";
-import type { PaginatedResult, PublicCategory, PublicProduct } from "@/lib/types";
+import type { PaginatedResult, PublicCategoryDetail, PublicProduct } from "@/lib/types";
 
 const PAGE_SIZE = 12;
 
 /** Client-side taxonomy and catalog loading; the Server Component owns page normalization. */
 export function CategoryPageClient({ slug, page }: { slug: string; page: number }) {
   const router = useRouter();
-  const [category, setCategory] = useState<PublicCategory | null>(null);
+  const [category, setCategory] = useState<PublicCategoryDetail | null>(null);
   const [products, setProducts] = useState<PublicProduct[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [taxonomyError, setTaxonomyError] = useState<string | null>(null);
   const [resolvedTaxonomySlug, setResolvedTaxonomySlug] = useState<string | null>(null);
   const [resolvedProductsKey, setResolvedProductsKey] = useState<string | null>(null);
   const productsKey = JSON.stringify([slug, page]);
@@ -26,9 +29,10 @@ export function CategoryPageClient({ slug, page }: { slug: string; page: number 
     let active = true;
     setCategory(null);
     setNotFound(false);
+    setTaxonomyError(null);
     setResolvedTaxonomySlug(null);
     api
-      .get<PublicCategory>(`/api/public/categories/${slug}`)
+      .get<PublicCategoryDetail>(`/api/public/categories/${slug}`)
       .then((nextCategory) => {
         if (!active) return;
         setCategory(nextCategory);
@@ -37,6 +41,7 @@ export function CategoryPageClient({ slug, page }: { slug: string; page: number 
       .catch((err) => {
         if (!active) return;
         if (err instanceof ApiError && err.status === 404) setNotFound(true);
+        else setTaxonomyError("Something went wrong loading this category. Please try again.");
         setResolvedTaxonomySlug(slug);
       });
     return () => {
@@ -97,11 +102,26 @@ export function CategoryPageClient({ slug, page }: { slug: string; page: number 
 
   return (
     <section style={{ padding: "48px 40px" }}>
+      <nav aria-label="Category breadcrumbs" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+        <Link href="/categories">Categories</Link>
+        {taxonomyIsCurrent && category && <>
+          {(category.ancestors ?? []).map(ancestor => <span key={ancestor.id}> / <Link href={`/category/${ancestor.slug}`}>{ancestor.name}</Link></span>)}
+          <span aria-current="page"> / {category.name}</span>
+        </>}
+      </nav>
       <h1>{taxonomyIsCurrent ? category?.name ?? "Category" : "Category"}</h1>
+      {taxonomyIsCurrent && taxonomyError && <p role="alert">{taxonomyError}</p>}
       {taxonomyIsCurrent && category?.description && (
         <p style={{ color: "var(--noctella-aged-bronze)", maxWidth: 640 }}>{category.description}</p>
       )}
       <hr className="noctella-divider" style={{ margin: "16px 0 24px" }} />
+
+      {taxonomyIsCurrent && category && (category.children ?? []).length > 0 && (
+        <section aria-label="Subcategories" style={{ marginBottom: 28 }}>
+          <h2>Subcategories</h2>
+          <CategoryLinks categories={category.children!} label="Child categories" />
+        </section>
+      )}
 
       <ProductGrid
         products={productsAreCurrent ? products : []}
