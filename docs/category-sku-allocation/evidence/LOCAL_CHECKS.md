@@ -44,3 +44,11 @@ metadata table. Evidence: https://github.com/yali-code/noctella-web/actions/runs
 The first two are fixed within this task; the metadata mismatch is documented as
 a production activation blocker without changing its historical schema. Later
 exact-head CI must pass before this Draft PR is considered validated.
+
+CI #669 on fabbc507 passed all application tests (Admin 1048, API 6813,
+Storefront 383; API also had 341 intentional skips). PostgreSQL: 89 passed,
+one test failed because the new preservation test incorrectly replayed all
+historical migrations and hit non-repeatable baseline 0033. The outbox omission
+was resolved: all allocation/concurrency/retry/outbox checks passed. The test was
+corrected to reapply only new migration 0050 twice. Failed-run evidence:
+https://github.com/yali-code/noctella-web/actions/runs/51033853143

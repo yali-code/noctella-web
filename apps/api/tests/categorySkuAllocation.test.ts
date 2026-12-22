@@ -207,7 +207,13 @@ for (const driver of ["sqlite", "postgres"] as const) {
       await db.insert(schema.externalListings).values({ id: "listing", productId: "LEGACY", channel: "ebay", connectionId: "synthetic", externalListingId: "old-marketplace-id", externalStatus: "active", payloadSnapshot: driver === "postgres" ? { sku: "LEGACY" } : JSON.stringify({ sku: "LEGACY" }), publishedAt: driver === "postgres" ? now : now.toISOString() });
       const tables = [schema.products, schema.productPhotos, schema.productImages, schema.productErpMetadata, schema.stockMovements, schema.externalListings];
       const before = await Promise.all(tables.map(table => db.select().from(table)));
-      if (sqlite) ensureSchema(sqlite); else await pg!.migrateAgain();
+      if (sqlite) ensureSchema(sqlite);
+      else {
+        // Verify THIS additive migration's idempotency, not unrelated historical
+        // migrations (e.g. 0033 intentionally has a one-time ADD COLUMN).
+        const migration = fs.readFileSync(path.join(__dirname, "../src/db/postgres-migrations/0050_category_sku_codes.sql"), "utf8");
+        await pg!.pool.query(migration); await pg!.pool.query(migration);
+      }
       await allocate();
       expect(await Promise.all(tables.map(table => db.select().from(table)))).toEqual(before);
       expect(await db.select().from(schema.categorySkuCodes)).toHaveLength(3);
