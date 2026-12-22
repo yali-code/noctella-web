@@ -8,14 +8,13 @@ import {
   type AiIntakeProposalReview,
   type ProductCondition,
   type AiProductIntake,
-  type Category,
 } from "@noctella/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { aiProductIntakesApi } from "@/lib/aiProductIntakes";
-import type { PaginatedResult } from "@/lib/types";
+interface StockCategoryOption { id: string; name: string; path: string; skuPrefix: string | null; stockAcceptanceAllowed: boolean }
 
 interface Props {
   intakeId: string;
@@ -55,7 +54,7 @@ function toOptionalField(value: string): string | undefined {
  */
 export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, onIntakeChanged, onPhotosReload }: Props) {
   const router = useRouter();
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<StockCategoryOption[]>([]);
   const [categoryId, setCategoryId] = useState("");
   const [type, setType] = useState<string>(ProductType.UniqueItem);
   const [stockQuantity, setStockQuantity] = useState("");
@@ -87,9 +86,9 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
 
   useEffect(() => {
     api
-      .get<PaginatedResult<Category>>("/api/categories?pageSize=100")
+      .get<{ items: StockCategoryOption[] }>("/api/categories/stock-acceptance-options")
       .then((res) => setCategories(res.items))
-      .catch(() => {});
+      .catch(() => setError("Unable to load Stock Acceptance categories. Reload before accepting."));
   }, []);
 
   // Warehouse facts are explicit declarations: a saved change replaces the form values.
@@ -135,6 +134,10 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
   async function handleAcceptIntoStock() {
     if (!proposal) return;
     setError(null);
+    if (!categories.some(category => category.id === categoryId && category.stockAcceptanceAllowed)) {
+      setError("Select a valid Stock Acceptance category.");
+      return;
+    }
     const cost = purchaseCost.trim() === "" ? undefined : Number(purchaseCost);
     if (cost !== undefined && (!Number.isFinite(cost) || cost < 0)) {
       setError("Purchase cost must be a non-negative number.");
@@ -206,8 +209,8 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
             <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} style={inputStyle}>
               <option value="">Select category</option>
               {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
+                <option key={c.id} value={c.id} disabled={!c.stockAcceptanceAllowed}>
+                  {c.path}{c.skuPrefix ? ` (${c.skuPrefix})` : ""}
                 </option>
               ))}
             </select>
@@ -284,7 +287,7 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
               <p style={{ fontSize: 12 }}>Accept this item into stock?</p>
               <button
                 onClick={handleAcceptIntoStock}
-                disabled={accepting || finalizing || !proposal || !categoryId || !condition}
+                disabled={accepting || finalizing || !proposal || !categories.some(c => c.id === categoryId && c.stockAcceptanceAllowed) || !condition}
                 style={primaryButtonStyle}
               >
                 {accepting ? "Accepting..." : finalizing ? "Finalizing photos..." : "Confirm Stock Acceptance"}

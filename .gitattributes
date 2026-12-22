@@ -1,0 +1,2 @@
+# Preserve the owner-supplied proposal byte-for-byte for its pinned SHA-256.
+docs/category-sku-allocation/NOCTELLA_CATEGORY_SKU_CODE_PROPOSAL.csv -text

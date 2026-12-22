@@ -1,0 +1,313 @@
+{
+    "sourceSha256":  "062dbf870729bdc24a5ab1d85c895b5ed0f626768276c16293b8edf6e39574ad",
+    "codes":  [
+                  {
+                      "categoryId":  "4e3f2f08-d15b-43cc-8622-b63c5b557331",
+                      "parentCategoryId":  null,
+                      "code":  "Arc"
+                  },
+                  {
+                      "categoryId":  "b98a23a9-f52c-405f-be6c-8398467782a7",
+                      "parentCategoryId":  null,
+                      "code":  "Boo"
+                  },
+                  {
+                      "categoryId":  "960344be-239d-44f4-b4de-fa4b999923b5",
+                      "parentCategoryId":  "b98a23a9-f52c-405f-be6c-8398467782a7",
+                      "code":  "boo"
+                  },
+                  {
+                      "categoryId":  "d31ecba0-7cb8-410e-89fb-86d593170373",
+                      "parentCategoryId":  "b98a23a9-f52c-405f-be6c-8398467782a7",
+                      "code":  "pos"
+                  },
+                  {
+                      "categoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "parentCategoryId":  null,
+                      "code":  "Cam"
+                  },
+                  {
+                      "categoryId":  "e3d65afb-0b7b-49bb-b7a4-a094f89d012f",
+                      "parentCategoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "code":  "bin"
+                  },
+                  {
+                      "categoryId":  "0e03c74b-e66f-4905-b032-c5c155bb45e2",
+                      "parentCategoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "code":  "vid"
+                  },
+                  {
+                      "categoryId":  "8727c4c6-50db-4125-8b7c-ea8ad8aff464",
+                      "parentCategoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "code":  "acc"
+                  },
+                  {
+                      "categoryId":  "19379b51-9835-48db-ba9d-746ae6bbbfc2",
+                      "parentCategoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "code":  "len"
+                  },
+                  {
+                      "categoryId":  "427c1836-f85f-4a7e-a8a5-dc3f074f0e50",
+                      "parentCategoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "code":  "dig"
+                  },
+                  {
+                      "categoryId":  "14532183-e0f1-4779-b078-278dceb25506",
+                      "parentCategoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "code":  "fil"
+                  },
+                  {
+                      "categoryId":  "09f69c19-3225-4713-a6a1-dc12346887ad",
+                      "parentCategoryId":  "d4aea399-a0df-443a-a41f-7d32d2c6d0cf",
+                      "code":  "pho"
+                  },
+                  {
+                      "categoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "parentCategoryId":  null,
+                      "code":  "Col"
+                  },
+                  {
+                      "categoryId":  "3c7b5d53-aa99-42c8-b056-e26badc5255a",
+                      "parentCategoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "code":  "aut"
+                  },
+                  {
+                      "categoryId":  "c79aac6c-bf70-4b3f-8bff-1e316d312354",
+                      "parentCategoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "code":  "die"
+                  },
+                  {
+                      "categoryId":  "6d6cf078-d4c8-4818-a8e4-65e03d49e70a",
+                      "parentCategoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "code":  "fig"
+                  },
+                  {
+                      "categoryId":  "0d9a1e5d-2f12-4c6b-b01b-9f5e87acde19",
+                      "parentCategoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "code":  "med"
+                  },
+                  {
+                      "categoryId":  "9b420686-9db9-44f2-b32f-0771b579944c",
+                      "parentCategoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "code":  "rcc"
+                  },
+                  {
+                      "categoryId":  "e311a56d-93e2-44c0-ba84-9b3dddd5b67c",
+                      "parentCategoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "code":  "tin"
+                  },
+                  {
+                      "categoryId":  "678167cc-699d-4dbb-8807-6965b8ba2219",
+                      "parentCategoryId":  "b20d9c87-0166-4afa-a800-fcf90483d876",
+                      "code":  "trd"
+                  },
+                  {
+                      "categoryId":  "4f9217f2-4d05-4fcf-be9e-1bbc400a81e9",
+                      "parentCategoryId":  null,
+                      "code":  "Dec"
+                  },
+                  {
+                      "categoryId":  "ef21f84f-d5f8-4031-acd3-42a81c0f0328",
+                      "parentCategoryId":  "4f9217f2-4d05-4fcf-be9e-1bbc400a81e9",
+                      "code":  "bra"
+                  },
+                  {
+                      "categoryId":  "9042bea7-2125-4459-bca6-96fe3360c21c",
+                      "parentCategoryId":  "4f9217f2-4d05-4fcf-be9e-1bbc400a81e9",
+                      "code":  "cer"
+                  },
+                  {
+                      "categoryId":  "818d1eba-2e82-472f-8697-4a9616d8bd50",
+                      "parentCategoryId":  "4f9217f2-4d05-4fcf-be9e-1bbc400a81e9",
+                      "code":  "box"
+                  },
+                  {
+                      "categoryId":  "30cdbc01-a918-4595-bf16-435688bc3022",
+                      "parentCategoryId":  "4f9217f2-4d05-4fcf-be9e-1bbc400a81e9",
+                      "code":  "gla"
+                  },
+                  {
+                      "categoryId":  "ab80e3fc-2c01-4d86-892a-57306c6de3d6",
+                      "parentCategoryId":  "4f9217f2-4d05-4fcf-be9e-1bbc400a81e9",
+                      "code":  "woo"
+                  },
+                  {
+                      "categoryId":  "538b3d07-7a7f-4bfd-b0a0-ffeb7e85825e",
+                      "parentCategoryId":  null,
+                      "code":  "Ele"
+                  },
+                  {
+                      "categoryId":  "e213cca1-c898-49d0-8f88-97ffd5fbcc0b",
+                      "parentCategoryId":  "538b3d07-7a7f-4bfd-b0a0-ffeb7e85825e",
+                      "code":  "gau"
+                  },
+                  {
+                      "categoryId":  "88838c87-bfbc-4cc0-8fe6-f022249e8aa7",
+                      "parentCategoryId":  "538b3d07-7a7f-4bfd-b0a0-ffeb7e85825e",
+                      "code":  "sci"
+                  },
+                  {
+                      "categoryId":  "972b6d4e-5703-4c8c-8c70-192b5b1db23a",
+                      "parentCategoryId":  "538b3d07-7a7f-4bfd-b0a0-ffeb7e85825e",
+                      "code":  "ele"
+                  },
+                  {
+                      "categoryId":  "8441d3eb-8798-4c56-b77b-cbf16c8aebb0",
+                      "parentCategoryId":  null,
+                      "code":  "Gen"
+                  },
+                  {
+                      "categoryId":  "96423001-acd8-4870-aa6c-63e12f0f61fc",
+                      "parentCategoryId":  "8441d3eb-8798-4c56-b77b-cbf16c8aebb0",
+                      "code":  "bar"
+                  },
+                  {
+                      "categoryId":  "611918fc-0859-49eb-8fc0-a96aec4406f6",
+                      "parentCategoryId":  "8441d3eb-8798-4c56-b77b-cbf16c8aebb0",
+                      "code":  "tob"
+                  },
+                  {
+                      "categoryId":  "f652ed99-1d96-4c46-8384-0f03a7c0b618",
+                      "parentCategoryId":  null,
+                      "code":  "Jew"
+                  },
+                  {
+                      "categoryId":  "368afc2a-06ca-44fb-a503-3f0339e4ae74",
+                      "parentCategoryId":  "f652ed99-1d96-4c46-8384-0f03a7c0b618",
+                      "code":  "bra"
+                  },
+                  {
+                      "categoryId":  "ff6c022c-8fab-45e8-bf06-614e84ded717",
+                      "parentCategoryId":  "f652ed99-1d96-4c46-8384-0f03a7c0b618",
+                      "code":  "bro"
+                  },
+                  {
+                      "categoryId":  "5fce8a99-3075-4eab-9f40-e0064d43cec4",
+                      "parentCategoryId":  "f652ed99-1d96-4c46-8384-0f03a7c0b618",
+                      "code":  "nec"
+                  },
+                  {
+                      "categoryId":  "91c68e73-91c7-42f3-8089-4ad53872efaf",
+                      "parentCategoryId":  "f652ed99-1d96-4c46-8384-0f03a7c0b618",
+                      "code":  "tie"
+                  },
+                  {
+                      "categoryId":  "d33c1f2d-6edf-4dd5-bcaf-dbb78408f0c2",
+                      "parentCategoryId":  null,
+                      "code":  "Mus"
+                  },
+                  {
+                      "categoryId":  "b8880152-f55c-4f0e-a8b4-6760d3fe3893",
+                      "parentCategoryId":  "d33c1f2d-6edf-4dd5-bcaf-dbb78408f0c2",
+                      "code":  "she"
+                  },
+                  {
+                      "categoryId":  "5b0fd411-8e31-4faa-b0f1-0db9ef1b08f9",
+                      "parentCategoryId":  "d33c1f2d-6edf-4dd5-bcaf-dbb78408f0c2",
+                      "code":  "vin"
+                  },
+                  {
+                      "categoryId":  "afe94437-4258-4254-8025-5edf6eb8a6fb",
+                      "parentCategoryId":  null,
+                      "code":  "Pen"
+                  },
+                  {
+                      "categoryId":  "bad251ca-7c5d-47b5-b976-23d4667504fa",
+                      "parentCategoryId":  "afe94437-4258-4254-8025-5edf6eb8a6fb",
+                      "code":  "bal"
+                  },
+                  {
+                      "categoryId":  "76c81898-12ca-4af5-ab5f-8ef7835bad35",
+                      "parentCategoryId":  "afe94437-4258-4254-8025-5edf6eb8a6fb",
+                      "code":  "fou"
+                  },
+                  {
+                      "categoryId":  "09974e84-c5d7-4b8a-a59d-896d334515fd",
+                      "parentCategoryId":  "afe94437-4258-4254-8025-5edf6eb8a6fb",
+                      "code":  "off"
+                  },
+                  {
+                      "categoryId":  "2319ddec-af13-4fbb-aab1-92b4cfdb7f84",
+                      "parentCategoryId":  "afe94437-4258-4254-8025-5edf6eb8a6fb",
+                      "code":  "tec"
+                  },
+                  {
+                      "categoryId":  "d0bf4842-bbad-4ce3-8442-9433e2e14b44",
+                      "parentCategoryId":  null,
+                      "code":  "Too"
+                  },
+                  {
+                      "categoryId":  "71558094-648c-477b-8fed-0cc758c57e4a",
+                      "parentCategoryId":  "d0bf4842-bbad-4ce3-8442-9433e2e14b44",
+                      "code":  "cyc"
+                  },
+                  {
+                      "categoryId":  "980e13d6-7b2b-4db1-95e3-7a78054d8956",
+                      "parentCategoryId":  "d0bf4842-bbad-4ce3-8442-9433e2e14b44",
+                      "code":  "wor"
+                  },
+                  {
+                      "categoryId":  "d1982d30-3b13-476d-a1ee-6b797130b16c",
+                      "parentCategoryId":  null,
+                      "code":  "Wat"
+                  },
+                  {
+                      "categoryId":  "e4ab5829-8524-4d19-b4ed-9bce34152195",
+                      "parentCategoryId":  "d1982d30-3b13-476d-a1ee-6b797130b16c",
+                      "code":  "clo"
+                  },
+                  {
+                      "categoryId":  "126e3a3a-aa7f-4d6e-b17c-beee76b2b12e",
+                      "parentCategoryId":  "d1982d30-3b13-476d-a1ee-6b797130b16c",
+                      "code":  "sto"
+                  },
+                  {
+                      "categoryId":  "1e83fdfe-be0e-462b-9141-fb17398d93e7",
+                      "parentCategoryId":  "d1982d30-3b13-476d-a1ee-6b797130b16c",
+                      "code":  "tim"
+                  }
+              ],
+    "allowedLeafIds":  [
+                           "960344be-239d-44f4-b4de-fa4b999923b5",
+                           "d31ecba0-7cb8-410e-89fb-86d593170373",
+                           "e3d65afb-0b7b-49bb-b7a4-a094f89d012f",
+                           "0e03c74b-e66f-4905-b032-c5c155bb45e2",
+                           "8727c4c6-50db-4125-8b7c-ea8ad8aff464",
+                           "19379b51-9835-48db-ba9d-746ae6bbbfc2",
+                           "427c1836-f85f-4a7e-a8a5-dc3f074f0e50",
+                           "14532183-e0f1-4779-b078-278dceb25506",
+                           "09f69c19-3225-4713-a6a1-dc12346887ad",
+                           "3c7b5d53-aa99-42c8-b056-e26badc5255a",
+                           "c79aac6c-bf70-4b3f-8bff-1e316d312354",
+                           "6d6cf078-d4c8-4818-a8e4-65e03d49e70a",
+                           "0d9a1e5d-2f12-4c6b-b01b-9f5e87acde19",
+                           "9b420686-9db9-44f2-b32f-0771b579944c",
+                           "e311a56d-93e2-44c0-ba84-9b3dddd5b67c",
+                           "678167cc-699d-4dbb-8807-6965b8ba2219",
+                           "ef21f84f-d5f8-4031-acd3-42a81c0f0328",
+                           "9042bea7-2125-4459-bca6-96fe3360c21c",
+                           "818d1eba-2e82-472f-8697-4a9616d8bd50",
+                           "30cdbc01-a918-4595-bf16-435688bc3022",
+                           "ab80e3fc-2c01-4d86-892a-57306c6de3d6",
+                           "e213cca1-c898-49d0-8f88-97ffd5fbcc0b",
+                           "88838c87-bfbc-4cc0-8fe6-f022249e8aa7",
+                           "972b6d4e-5703-4c8c-8c70-192b5b1db23a",
+                           "96423001-acd8-4870-aa6c-63e12f0f61fc",
+                           "611918fc-0859-49eb-8fc0-a96aec4406f6",
+                           "368afc2a-06ca-44fb-a503-3f0339e4ae74",
+                           "ff6c022c-8fab-45e8-bf06-614e84ded717",
+                           "5fce8a99-3075-4eab-9f40-e0064d43cec4",
+                           "91c68e73-91c7-42f3-8089-4ad53872efaf",
+                           "b8880152-f55c-4f0e-a8b4-6760d3fe3893",
+                           "5b0fd411-8e31-4faa-b0f1-0db9ef1b08f9",
+                           "bad251ca-7c5d-47b5-b976-23d4667504fa",
+                           "76c81898-12ca-4af5-ab5f-8ef7835bad35",
+                           "09974e84-c5d7-4b8a-a59d-896d334515fd",
+                           "2319ddec-af13-4fbb-aab1-92b4cfdb7f84",
+                           "71558094-648c-477b-8fed-0cc758c57e4a",
+                           "980e13d6-7b2b-4db1-95e3-7a78054d8956",
+                           "e4ab5829-8524-4d19-b4ed-9bce34152195",
+                           "126e3a3a-aa7f-4d6e-b17c-beee76b2b12e",
+                           "1e83fdfe-be0e-462b-9141-fb17398d93e7"
+                       ]
+}

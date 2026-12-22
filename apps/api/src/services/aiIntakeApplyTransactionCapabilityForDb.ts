@@ -1,4 +1,5 @@
 import { asc, eq } from "drizzle-orm";
+import { categorySkuEnabled } from "../repositories/product-write/categorySku";
 import type { DbClient } from "../db/client";
 import * as sqliteSchema from "../db/schema.sqlite";
 import * as postgresSchema from "../db/schema.postgres";
@@ -141,7 +142,7 @@ export function createAiIntakeApplyTransactionCapabilityForDb(
           );
           result = work(ctx);
           if (result instanceof Promise) throw new Error("SQLITE_ASYNC_AI_INTAKE_APPLY_TRANSACTION_CALLBACK_REJECTED");
-        });
+        }, categorySkuEnabled() ? { behavior: "immediate" } : undefined);
         if (typeof transaction === "function") (transaction as () => void)();
         return result;
       },

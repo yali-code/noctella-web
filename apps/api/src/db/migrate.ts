@@ -41,6 +41,7 @@ export function ensureSchema(sqlite: Database.Database): void {
   ensureAiProductIntakeWarehouseFactColumns(sqlite);
   ensureAiIntakeProposalStockAcceptanceColumns(sqlite);
   ensureProductSkuSequenceTable(sqlite);
+  sqlite.exec("CREATE TABLE IF NOT EXISTS category_sku_codes (category_id TEXT PRIMARY KEY, parent_category_id TEXT, code TEXT NOT NULL);");
   ensureMarketplacePreparationsTable(sqlite);
   ensureShippingMethodsTable(sqlite);
   ensureProductPriceEurNullable(sqlite);

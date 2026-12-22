@@ -19,6 +19,12 @@ export const categories = pgTable("categories", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`now()`),
 });
 
+export const categorySkuCodes = pgTable("category_sku_codes", {
+  categoryId: text("category_id").primaryKey(),
+  parentCategoryId: text("parent_category_id"),
+  code: text("code").notNull(),
+});
+
 export const collections = pgTable("collections", {
   id: text("id").primaryKey().notNull(),
   name: text("name").notNull(),

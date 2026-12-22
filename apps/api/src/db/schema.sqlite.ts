@@ -31,6 +31,13 @@ export const categories = sqliteTable("categories", {
     .default(sql`(CURRENT_TIMESTAMP)`),
 });
 
+// Explicit codes survive renames and deletion; allocation validates live identity/ancestry.
+export const categorySkuCodes = sqliteTable("category_sku_codes", {
+  categoryId: text("category_id").primaryKey(),
+  parentCategoryId: text("parent_category_id"),
+  code: text("code").notNull(),
+});
+
 export const collections = sqliteTable("collections", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),

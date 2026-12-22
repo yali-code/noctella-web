@@ -1,0 +1,8 @@
+
+ RUN  v4.1.10 C:/Users/Admin/noctella-web/.category-sku-allocation/apps/api
+
+
+ Test Files  1 passed (1)
+      Tests  14 passed | 10 skipped (24)
+   Start at  12:05:52
+   Duration  17.90s (transform 3.05s, setup 0ms, import 7.20s, tests 9.28s, environment 0ms)
