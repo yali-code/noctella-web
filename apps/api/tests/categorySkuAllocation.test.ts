@@ -19,6 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { enqueueAiSalesPreparationInTransaction } from "../src/services/aiSalesPreparationOutbox";
 
 const nodes = [
   { id: "root", name: "Cameras & Optics", parentId: null, isActive: true },
@@ -31,6 +32,16 @@ const codes = [
   { categoryId: "fil", parentCategoryId: "root", code: "fil" },
 ];
 describe("identity-bound category prefix", () => {
+  it("executes the asynchronous outbox insert's lazy thenable with PG-compatible values", async () => {
+    let executed = false, values: any;
+    const tx = { insert: () => ({ values: (input: any) => { values = input; return { then: (resolve: any) => { executed = true; resolve(); } }; } }) };
+    const promise = enqueueAiSalesPreparationInTransaction(tx, { outboxEvents: {} }, "asynchronous", { productId: "p", intakeId: "i" });
+    expect(promise).toBeInstanceOf(Promise);
+    await promise;
+    expect(executed).toBe(true);
+    expect(values).toMatchObject({ eventType: OutboxEventType.AiSalesPreparationRequested, payload: { productId: "p", intakeId: "i" } });
+    for (const key of ["availableAt", "createdAt", "updatedAt"]) expect(values[key]).toBeInstanceOf(Date);
+  });
   it("preserves the attached proposal's 53 identities, 41 leaves and exact source checksum", () => {
     const directory = path.resolve(__dirname, "../../../docs/category-sku-allocation");
     const proposal = JSON.parse(fs.readFileSync(path.join(directory, "approved-codes.json"), "utf8"));
@@ -182,7 +193,13 @@ for (const driver of ["sqlite", "postgres"] as const) {
     });
     it("migration is additive and idempotent and preserves products, photos, accounting and marketplace data", async () => {
       await seedProduct("LEGACY");
-      await db.insert(schema.productErpMetadata).values({ productId: "LEGACY", barcodeValue: "EXISTING-BARCODE", purchaseSource: "Historical purchase", invoiceReferenceNumber: "OLD-INVOICE" });
+      if (driver === "sqlite") await db.insert(schema.productErpMetadata).values({ productId: "LEGACY", barcodeValue: "EXISTING-BARCODE", purchaseSource: "Historical purchase", invoiceReferenceNumber: "OLD-INVOICE" });
+      else {
+        // Existing PG foundation has only a timestamptz product_id in this table,
+        // not SQLite's barcode/acquisition columns. Preserve its real baseline shape;
+        // do not silently repair it or claim PG barcode-column coverage.
+        await pg!.pool.query("INSERT INTO product_erp_metadata(product_id) VALUES ('2001-01-01T00:00:00Z'::timestamptz)");
+      }
       await db.insert(schema.stockMovements).values({ id: "historical-movement", productId: "LEGACY", type: "manual_adjustment", quantityDelta: 1, stockBefore: 0, stockAfter: 1, note: "Historical transaction" });
       await db.insert(schema.productImages).values({ id: "legacy-image", productId: "LEGACY", url: "/historical.jpg", altText: "Historical", sortOrder: 3 });
       await db.insert(schema.productPhotos).values({ id: "photo", productId: "LEGACY", url: "/photo.webp", thumbnailUrl: "/thumb.webp", filename: "photo.webp", mimeType: "image/webp", sizeBytes: 123, width: 10, height: 10, storageKey: "original-key", thumbnailStorageKey: "original-thumb-key" });

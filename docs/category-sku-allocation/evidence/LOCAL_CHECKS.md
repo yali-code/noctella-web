@@ -36,3 +36,11 @@ the full build/lint/typecheck/test path plus real PostgreSQL before approval.
 
 The attached raw output is a local checkpoint, not a claim of final-head Linux
 acceptance. Exact-head GitHub Actions results are reported in the Draft PR.
+
+CI #668 on 01c9cdd failed an existing exact migration-list assertion (0050 needed
+registration), exposed the asynchronous outbox lazy-thenable omission, and
+rejected a legacy fixture against the pre-existing malformed PostgreSQL ERP
+metadata table. Evidence: https://github.com/yali-code/noctella-web/actions/runs/51030372848
+The first two are fixed within this task; the metadata mismatch is documented as
+a production activation blocker without changing its historical schema. Later
+exact-head CI must pass before this Draft PR is considered validated.

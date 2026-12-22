@@ -51,6 +51,13 @@ Product, inventory movement, ERP acquisition, durable outbox and intake Applied
 state retain their existing shared transaction. A failure rolls back the counter too.
 No provider network call is introduced inside it.
 
+Real PostgreSQL CI exposed a pre-existing outbox defect: the enqueue helper returned
+a lazy Drizzle insert rather than a real Promise, so the use-case chain skipped the
+AI sales-preparation insert. This PR wraps/awaits that insert and supplies native
+Date/JSONB values for PostgreSQL. SQLite stays on its existing synchronous branch.
+The fix also protects feature-OFF PostgreSQL Stock Acceptance; it changes no
+already-stored outbox rows and does not replay historical missing events.
+
 ## Selector and labels
 
 `GET /api/categories/stock-acceptance-options` uses the existing products.view
@@ -66,6 +73,8 @@ tests verify the new string is passed as exactly product.sku and can be printed.
 1. Review exact-head CI, including real disposable PostgreSQL tests, and take a
    verified backup. Keep the feature OFF. Apply additive migration 0050 via the
    established migration process (SQLite ensureSchema also creates the empty table).
+   Resolve the existing PostgreSQL ERP-metadata mismatch described below before
+   claiming full warehouse/acquisition compatibility or activating this in production.
 2. Verify the approved JSON against the frozen CSV/hash and current category IDs,
    active parents/leaves and existing mappings. From repository root run the
    reviewed tool **without** `--apply` using the intended secured DB environment:
@@ -106,3 +115,20 @@ route, selector and label regressions are run alongside it.
 
 This document records design and commands, not production activation evidence.
 No merge, deployment, code import, flag enablement or production validation is authorized here.
+
+## Existing PostgreSQL compatibility blocker
+
+The baseline PostgreSQL foundation migration declares `product_erp_metadata.product_id`
+as TIMESTAMPTZ and defines no barcode/acquisition columns. Its Drizzle model declares
+only a numeric productId. This differs from SQLite's text ID and full ERP metadata.
+Attempting to seed a real product ID (`LEGACY`) failed with PostgreSQL 22007.
+No repair/backfill of this historical schema is included here. The preservation
+test retains an actual timestamp-shaped baseline PG metadata row; full barcode/
+acquisition metadata-column coverage is SQLite-only. Other populated Product,
+photo, image, stock-movement and external-listing rows are compared on both drivers.
+
+Full PostgreSQL warehouse acquisition metadata parity is therefore an explicit
+production activation blocker requiring a separately reviewed migration. Passing
+allocator/outbox tests does not establish that unrelated baseline parity. New
+Stock Acceptance with optional acquisition metadata must not be assumed accepted
+on PostgreSQL until this blocker is resolved. No production schema was inspected.
