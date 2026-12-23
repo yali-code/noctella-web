@@ -24,6 +24,9 @@ import type { Category, PaginatedResult, ProductDetail } from "@/lib/types";
  * receives exactly `product.sku`. It recalculates fresh on every load/reprint, so it always
  * reflects the Product's current Category, and simply omits itself if no code can be derived.
  */
+/** Format produced by the category SKU allocator: Root code, child code, zero-padded number. */
+const CATEGORY_SKU_PATTERN = /^[A-Z][a-z]{2}-[a-z]{3}-\d{4,}$/;
+
 function deriveCategoryCode(slug: string | null | undefined): string | null {
   if (!slug) return null;
   const segments = slug.toLowerCase().split("-").filter((s) => s.length > 0);
@@ -81,7 +84,9 @@ export default function ProductLabelPage({ params }: { params: { id: string } })
   if (!product) return <p style={{ color: "var(--noctella-aged-bronze)" }}>Loading...</p>;
 
   const quantityLabel = `${product.stockQuantity} item${product.stockQuantity === 1 ? "" : "s"}`;
-  const categoryCode = deriveCategoryCode(categorySlug);
+  // Category-based SKUs (e.g. "Cam-dig-0001") already carry their category, so the display-only
+  // code is shown only for legacy SKUs (e.g. "NOC-000123").
+  const categoryCode = CATEGORY_SKU_PATTERN.test(product.sku) ? null : deriveCategoryCode(categorySlug);
   const skuIdentifier = categoryCode ? `${categoryCode} · ${product.sku}` : product.sku;
 
   return (
