@@ -8,6 +8,8 @@ import { createIntakeScopedPhotoStorageKeyResolver } from "./aiIntakePhotoStorag
 import { toProposalReview } from "./aiIntakeProposals";
 import { listCategories } from "./categories";
 import { categoryListQuerySchema } from "../validation/category";
+import { listStockAcceptanceCategoryOptions } from "./stockAcceptanceCategories";
+import { categorySkuEnabled } from "../repositories/product-write/categorySku";
 import { LocalAiIntakePhotoPreviewReader } from "../ai-intake/photoReader";
 import { createAiIntakeGenerationProvider } from "../ai-intake/providerFactory";
 import type { AiIntakeAllowedCategory, AiIntakeGenerationProvider } from "../ai-intake/types";
@@ -65,8 +67,15 @@ export async function generateIntakeProposal(
   // never duplicated/hardcoded here - so the AI generation boundary can only ever suggest a
   // category that genuinely exists. Active categories only (includeInactive: false), matching what
   // an admin can actually select in the Product form.
-  const { items: categoryRows } = await listCategories(db, categoryListQuerySchema.parse({ pageSize: 100, includeInactive: false }));
-  const categories: AiIntakeAllowedCategory[] = categoryRows.map((category) => ({ id: category.id, name: category.name }));
+  // With category SKU allocation enabled, Stock Acceptance only accepts eligible coded leaves, so
+  // the AI may only choose from those (full paths, same canonical resolver as the selector and
+  // allocator). Flag OFF keeps the original flat active-category list unchanged.
+  const categories: AiIntakeAllowedCategory[] = categorySkuEnabled()
+    ? (await listStockAcceptanceCategoryOptions(db, driver))
+        .filter((option) => option.stockAcceptanceAllowed)
+        .map((option) => ({ id: option.id, name: option.name, path: option.path }))
+    : (await listCategories(db, categoryListQuerySchema.parse({ pageSize: 100, includeInactive: false }))).items
+        .map((category) => ({ id: category.id, name: category.name }));
 
   const row = await generateOrRegenerateProposalUseCase(repository, provider, { intake, photos, categories }, photoReader);
   // The fingerprint just persisted was computed from the same photo read used to build the

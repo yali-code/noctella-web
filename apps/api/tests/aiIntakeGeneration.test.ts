@@ -17,6 +17,7 @@ import type { AiIntakePhotoStorage } from "../src/services/aiIntakePhotoStorage"
 import { products, productImages, productPhotos, stockMovements, publishJobs, externalListings, aiListingDrafts } from "../src/db/schema";
 import { MockAiListingProvider } from "../src/ai/mockProvider";
 import { createTestDb } from "./testDb";
+import * as sqliteSchema from "../src/db/schema.sqlite";
 
 function mockPhotoStorage(): AiIntakePhotoStorage {
   let counter = 0;
@@ -429,6 +430,32 @@ describe("ai intake generation provider seam (Sprint 92)", () => {
         };
         await generateIntakeProposal(db as any, intakeId, capturingProvider);
         expect((capturedContext.allowedCategories as Array<{ id: string }>).some((c) => c.id === inactive.id)).toBe(false);
+      });
+
+      it("with category SKUs enabled, supplies only eligible coded leaves with full paths (complete hierarchy evaluated, including inactive children)", async () => {
+        const make = (name: string, parentId: string | null, isActive = true) => createCategory(db as any, { name, parentId, displayOrder: 0, isActive } as any);
+        const root = await make("Cameras & Optics", null);
+        const digital = await make("Digital Cameras", root.id);
+        await make("Uncoded Leaf", root.id);
+        const withArchivedChild = await make("Film Cameras", root.id);
+        await make("Archived Child", withArchivedChild.id, false);
+        const inactiveLeaf = await make("Retired Leaf", root.id, false);
+        await (db as any).insert(sqliteSchema.categorySkuCodes).values([
+          { categoryId: root.id, parentCategoryId: null, code: "Cam" },
+          { categoryId: digital.id, parentCategoryId: root.id, code: "dig" },
+          { categoryId: withArchivedChild.id, parentCategoryId: root.id, code: "fil" },
+          { categoryId: inactiveLeaf.id, parentCategoryId: root.id, code: "ret" },
+        ]).run();
+        let capturedContext: any;
+        const capturingProvider: AiIntakeGenerationProvider = {
+          generate: vi.fn(async (req) => {
+            capturedContext = req.context;
+            return { proposal: {}, metadata: { providerName: "capturing", promptVersion: req.prompt.version } };
+          }),
+        };
+        vi.stubEnv("AI_INTAKE_CATEGORY_SKU_ENABLED", "true");
+        try { await generateIntakeProposal(db as any, intakeId, capturingProvider); } finally { vi.unstubAllEnvs(); }
+        expect(capturedContext.allowedCategories).toEqual([{ id: digital.id, name: "Digital Cameras", path: "Cameras & Optics > Digital Cameras" }]);
       });
 
       it("the Mock provider remains fully deterministic and never populates any of the twelve expanded suggestion fields", async () => {

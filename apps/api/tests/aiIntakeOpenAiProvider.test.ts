@@ -38,7 +38,7 @@ function fakePhotoReader(bytesByReferenceId: Record<string, string> = {}): AiInt
 function fakeRequest(
   photoCount: number,
   photoReader: AiIntakePhotoReader = fakePhotoReader(),
-  allowedCategories: Array<{ id: string; name: string }> = [],
+  allowedCategories: Array<{ id: string; name: string; path?: string }> = [],
 ): AiIntakeGenerationRequest {
   return {
     context: {
@@ -332,6 +332,33 @@ describe("OpenAiIntakeGenerationProvider (Sprint 101)", () => {
       expect(categoryText.text).toContain("cat-1 = Furniture");
       expect(categoryText.text).toContain("cat-2 = Clocks");
       expect(result.proposal.suggestedCategoryId).toBe("cat-2");
+    });
+
+    describe("eligible leaf categories (category SKUs enabled)", () => {
+      const leaves = [
+        { id: "leaf-dig", name: "Digital Cameras", path: "Cameras & Optics > Digital Cameras" },
+        { id: "leaf-fil", name: "Film Cameras", path: "Cameras & Optics > Film Cameras" },
+      ];
+      it("sends full paths, the most-specific/null-when-uncertain instruction, and a leaf-only enum; accepts a leaf id", async () => {
+        const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(structuredOutputResponse({ suggestedCategoryId: "leaf-dig" }));
+        const result = await provider().generate(fakeRequest(0, undefined, leaves));
+        const body = JSON.parse((fetchSpy.mock.calls[0]![1] as RequestInit).body as string);
+        expect(body.text.format.schema.properties.suggestedCategoryId.enum).toEqual(["leaf-dig", "leaf-fil", null]);
+        const text = body.input[0].content.find((c: { type: string; text?: string }) => c.text?.includes("Available subcategories")).text;
+        expect(text).toContain("leaf-dig = Cameras & Optics > Digital Cameras");
+        expect(text).toContain("leaf-fil = Cameras & Optics > Film Cameras");
+        expect(text).toContain("most specific subcategory");
+        expect(text).toContain("If you are uncertain or none fits, return null");
+        expect(result.proposal.suggestedCategoryId).toBe("leaf-dig");
+      });
+      it("rejects a root/ineligible category id that was not supplied", async () => {
+        vi.spyOn(global, "fetch").mockResolvedValue(structuredOutputResponse({ suggestedCategoryId: "root-cam" }));
+        await expect(provider().generate(fakeRequest(0, undefined, leaves))).rejects.toBeInstanceOf(AiIntakeProviderInvalidResponseError);
+      });
+      it("accepts null for an ambiguous item - no category is fabricated", async () => {
+        vi.spyOn(global, "fetch").mockResolvedValue(structuredOutputResponse({ suggestedCategoryId: null }));
+        expect((await provider().generate(fakeRequest(0, undefined, leaves))).proposal.suggestedCategoryId).toBeUndefined();
+      });
     });
 
     it("category constraint: a response category id outside the allowed list is rejected as an invalid response, never silently accepted", async () => {

@@ -56,6 +56,7 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
   const router = useRouter();
   const [categories, setCategories] = useState<StockCategoryOption[]>([]);
   const [categoryId, setCategoryId] = useState("");
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [type, setType] = useState<string>(ProductType.UniqueItem);
   const [stockQuantity, setStockQuantity] = useState("");
   const [purchaseCost, setPurchaseCost] = useState("");
@@ -102,7 +103,6 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
   // in-progress edit if the proposal reference changes again later.
   useEffect(() => {
     if (!proposal) return;
-    setCategoryId((prev) => prev || proposal.suggestedCategoryId || "");
     setBrand((prev) => prev || proposal.suggestedBrand || "");
     setModel((prev) => prev || proposal.suggestedModel || "");
     setManufacturer((prev) => prev || proposal.suggestedManufacturer || "");
@@ -113,6 +113,22 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
     setSeoTitle((prev) => prev || proposal.suggestedSeoTitle || "");
     setMetaDescription((prev) => prev || proposal.suggestedMetaDescription || "");
   }, [proposal]);
+
+  // The AI category is preselected only once options are loaded and only if it is selectable here
+  // (an eligible leaf when category SKUs are enabled). An operator choice, including clearing it,
+  // is never overwritten. Invalid or legacy suggestions are reported, not silently applied.
+  const suggestedCategoryId = proposal?.suggestedCategoryId ?? null;
+  const suggestedOption = suggestedCategoryId ? categories.find((c) => c.id === suggestedCategoryId) : undefined;
+  const suggestionAllowed = suggestedOption?.stockAcceptanceAllowed === true;
+  useEffect(() => {
+    if (categoryTouched || !suggestionAllowed || !suggestedCategoryId) return;
+    setCategoryId((prev) => prev || suggestedCategoryId);
+  }, [categoryTouched, suggestionAllowed, suggestedCategoryId]);
+  const categoryWarning =
+    suggestedCategoryId && categories.length > 0 && !suggestionAllowed &&
+    !categories.some((c) => c.id === categoryId && c.stockAcceptanceAllowed)
+      ? `The AI-suggested category${suggestedOption ? ` "${suggestedOption.path}"` : ""} cannot be used for Stock Acceptance. Select a subcategory manually.`
+      : null;
 
   /** Sprint 137: reuses the existing finalize-photos contract unchanged - omitting
    * primaryIntakePhotoId relies on its existing default-to-first-staged-photo behavior. */
@@ -206,7 +222,8 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
             The Product SKU and barcode are generated automatically. No sales price is entered here - Admin assigns it later.
           </p>
           <div style={{ display: "grid", gap: 8, maxWidth: 360 }}>
-            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} style={inputStyle}>
+            {categoryWarning && <p role="alert" style={{ fontSize: 12, color: "#c86a6a", margin: 0 }}>{categoryWarning}</p>}
+            <select value={categoryId} onChange={(e) => { setCategoryTouched(true); setCategoryId(e.target.value); }} style={inputStyle}>
               <option value="">Select category</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id} disabled={!c.stockAcceptanceAllowed}>
