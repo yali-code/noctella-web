@@ -8,7 +8,7 @@ import MediaPlannerPage from "./page";
 
 const noLinks = { socialContentId: null, preparedImageId: null, approvalId: null, publishIntentId: null, publishScheduleId: null };
 const item = (overrides: Partial<MediaPlanItem> = {}): MediaPlanItem => ({
-  id: "i1", itemIndex: 0, contentType: "FEED_POST", postFormat: "SINGLE_IMAGE", plannedAt: "2030-10-06T08:00:00.000Z", timeBasis: "TIME_RECOMMENDATION_POLICY_BASED",
+  id: "i1", itemIndex: 0, planDay: 1, reusesFeedPost: null, contentType: "FEED_POST", postFormat: "SINGLE_IMAGE", plannedAt: "2030-10-06T08:00:00.000Z", timeBasis: "TIME_RECOMMENDATION_POLICY_BASED",
   product: { id: "p1", sku: "SKU-1", title: "Item 1", category: null }, photos: [], heroPhotoId: "ph1", caption: "c", hashtags: [], hook: null, frameTexts: null, finalFrameText: null,
   reel: null, rationale: "r", status: "PROPOSED", version: 1, socialChain: noLinks, ...overrides,
 });
@@ -16,7 +16,7 @@ const plan = (status: string, items: MediaPlanItem[] = [item()]): MediaPlan => (
   id: "plan1", startDate: "2030-10-06", endDate: "2030-10-09", timezone: "Europe/Sofia", status, generatedAt: "t", copySource: "deterministic",
   timeRecommendation: "TIME_RECOMMENDATION_POLICY_BASED", rationale: {}, approvedAt: null, items,
 });
-const readiness = { eligibleProductCount: 5, requiredProductCount: 5, blockers: [], ready: false, technicallyReady: true } as unknown as MediaPlannerReadiness;
+const readiness = { eligibleProductCount: 10, requiredProductCount: 10, feedPostsScheduled: 0, feedPostsRequired: 10, reelsScheduled: 0, reelsRequired: 4, reelScheduled: false, reelAssetStatus: "PENDING", blockers: [], ready: false, technicallyReady: true } as unknown as MediaPlannerReadiness;
 
 function setup(initial: MediaPlan) {
   vi.spyOn(mediaPlannerApi, "readiness").mockResolvedValue(readiness);
@@ -58,5 +58,35 @@ describe("Media Planner page - approval never ends silently", () => {
     setup(plan("APPROVED", [item({ socialChain: { ...noLinks, socialContentId: "c1" } })]));
     expect(await screen.findByRole("button", { name: "Hand off to Social Agent (schedule)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Withdraw plan" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Media Planner page - 14-day plan", () => {
+  const feedDays = [1, 2, 3, 5, 6, 8, 9, 10, 12, 13], reelDays = [4, 7, 11, 14];
+  const at = (day: number, reel: boolean) => new Date(Date.UTC(2030, 9, 5 + day, reel ? 17 : 16)).toISOString();
+  const feedItems = feedDays.map((day, i) => item({ id: `f${i}`, itemIndex: day - 1, planDay: day, plannedAt: at(day, false), product: { id: `p${i}`, sku: `SKU-${i}`, title: `Item ${i}`, category: null } }));
+  const reelItems = reelDays.map((day, k) => item({
+    id: `r${k}`, itemIndex: day - 1, planDay: day, contentType: "REEL", postFormat: "REEL", plannedAt: at(day, true), product: feedItems[k * 2]!.product,
+    reel: { status: k < 3 ? "RENDERED" : "PENDING", previewPath: null }, reusesFeedPost: { itemId: feedItems[k * 2]!.id, planDay: feedItems[k * 2]!.planDay, plannedAt: feedItems[k * 2]!.plannedAt, sku: `SKU-${k * 2}` },
+  }));
+  const fourteen = [...feedItems, ...reelItems].sort((a, b) => a.itemIndex - b.itemIndex);
+
+  it("renders all 14 items, the x/10 + y/4 scheduled counts, and which feed post each Reel reuses", async () => {
+    setup(plan("READY_FOR_REVIEW", fourteen));
+    expect(await screen.findByRole("heading", { name: "Media Planner · 14-day Instagram plan" })).toBeInTheDocument();
+    expect(screen.getByText(/Scheduled: 0\/10 feed posts · 0\/4 Reels/)).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(14);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent?.match(/^Day (\d+) · (Reel|Feed)/)?.slice(1).join(" "))).toEqual(
+      Array.from({ length: 14 }, (_, i) => `${i + 1} ${reelDays.includes(i + 1) ? "Reel" : "Feed"}`));
+    expect(screen.getByText("Reuses the feed post of day 1 · SKU-0")).toBeInTheDocument();
+    expect(screen.getByText("Reuses the feed post of day 9 · SKU-6")).toBeInTheDocument();
+    // 3 of 4 Reels rendered: approval stays disabled.
+    expect(screen.getByRole("button", { name: "Approve plan" })).toBeDisabled();
+    expect(screen.getByText(/render each Reel \(3\/4 rendered\)/)).toBeInTheDocument();
+    // A Reel's product can only be one of the plan's earlier feed products.
+    const pickers = screen.getAllByRole("combobox");
+    expect(pickers).toHaveLength(4); // one per Reel; feed posts keep the product field
+    const day4Picker = pickers[0]!;
+    expect([...day4Picker.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Day 1 · SKU-0", "Day 2 · SKU-1", "Day 3 · SKU-2"]);
   });
 });

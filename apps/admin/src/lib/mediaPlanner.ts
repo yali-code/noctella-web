@@ -1,7 +1,10 @@
 import { api } from "./api";
 
 export interface MediaPlanItem {
-  id: string; itemIndex: number; contentType: "FEED_POST" | "REEL"; postFormat: string; plannedAt: string; timeBasis: string;
+  /** planDay: 1-based day in the plan timezone (day 1 = start date). */
+  id: string; itemIndex: number; planDay: number; contentType: "FEED_POST" | "REEL"; postFormat: string; plannedAt: string; timeBasis: string;
+  /** Reels only: the earlier feed post of the same product that the Reel reuses. */
+  reusesFeedPost: { itemId: string; planDay: number; plannedAt: string; sku: string | null } | null;
   product: { id: string; sku: string | null; title: string | null; category: string | null };
   photos: { id: string; url: string | null; hero: boolean }[]; heroPhotoId: string;
   caption: string; hashtags: string[]; hook: string | null; frameTexts: string[] | null; finalFrameText: string | null;
@@ -15,7 +18,9 @@ export interface MediaPlan {
 export interface MediaPlannerReadiness {
   eligibleProductCount: number; requiredProductCount: number; productsWithReadyPhotos: number; copyProvider: string; instagramConnectionReady: boolean; instagramPublishingReady: boolean;
   imagePublishingSupported: boolean; reelPublishingSupported: boolean; ffmpegAvailable: boolean; ffmpegSource: string; reelTextOverlayConfigured: boolean; mediaAssetDirWritable: boolean;
-  publicVideoDeliveryReady: boolean; planExists: boolean; planStatus: string | null; planApproved: boolean; feedPostsScheduled: number; reelScheduled: boolean; reelAssetStatus: string | null; technicallyReady: boolean; ready: boolean; blockers: string[];
+  publicVideoDeliveryReady: boolean; planExists: boolean; planStatus: string | null; planApproved: boolean; feedPostsScheduled: number; feedPostsRequired: number;
+  /** reelScheduled: true only when every Reel is scheduled. */
+  reelScheduled: boolean; reelsScheduled: number; reelsRequired: number; reelAssetStatus: string | null; technicallyReady: boolean; ready: boolean; blockers: string[];
 }
 export interface MediaPlanItemEdit { expectedVersion: number; productId?: string; photoIds?: string[]; heroPhotoId?: string; caption?: string; hashtags?: string[]; plannedAt?: string }
 

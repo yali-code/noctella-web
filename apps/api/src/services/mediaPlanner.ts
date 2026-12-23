@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { DbClient } from "../db/client";
 import { resolvePublicApiOrigin } from "../config/publicApiOrigin";
-import { createConfiguredMediaCopyProvider, DeterministicMediaCopyProvider, type MediaCopyProvider, type MediaCopyRequestItem } from "../integrations/media/mediaCopyProviders";
+import { copyFailureReason, createConfiguredMediaCopyProvider, DeterministicMediaCopyProvider, type MediaCopyProvider, type MediaCopyRequestItem } from "../integrations/media/mediaCopyProviders";
 import { isFfmpegAvailable, REEL_DURATION_SECONDS, REEL_FPS, REEL_HEIGHT, REEL_WIDTH, renderReel, resolveFfmpeg } from "../integrations/media/reelRenderer";
 import { mediaAssetDir, REEL_PUBLIC_PATH, reelFileName } from "../config/mediaAssets";
 import { validateInstagramMediaUrl } from "../config/instagramConfig";
@@ -11,8 +11,9 @@ import { access, constants as fsConstants } from "node:fs/promises";
 import { createMediaPlanRepository } from "../repositories/media-planning/sqlite";
 import { createSqliteSocialAnalyticsRepository } from "../repositories/analytics/socialAnalyticsSqlite";
 import {
-  DEFAULT_PLANNER_TIMEZONE, defaultStartDate, editPlanItemSchema, eligibleProducts, FEED_POSTS, hasChainLink, MIN_ELIGIBLE_PRODUCTS, planDates, recommendPostingHours,
-  REEL_DAY_INDEX, REEL_MAX_PHOTOS, RESCHEDULED_AFTER_DELAY, reslotDelayedItems, selectPlanProducts, slotFor, type EligibleProduct, type PlanItemCopy, type PublishedPerformance,
+  DEFAULT_PLANNER_TIMEZONE, defaultStartDate, editPlanItemSchema, eligibleProducts, FEED_DAY_INDEXES, FEED_POSTS, hasChainLink, localDateOf, MIN_ELIGIBLE_PRODUCTS, MIN_REEL_PHOTOS,
+  PLAN_DAYS, planDates, planStructureViolation, recommendPostingHours, REEL_DAY_INDEXES, REEL_MAX_PHOTOS, REELS, RESCHEDULED_AFTER_DELAY, reslotDelayedItems, selectPlanProducts, slotFor,
+  type EligibleProduct, type PlanItemCopy, type PlanStructureItem, type PublishedPerformance,
 } from "../use-cases/media-planning/planner";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors";
 import { getInstagramPublishingReadiness } from "./instagramPublishingReadiness";
@@ -27,8 +28,9 @@ import { createSocialPublishScheduleService } from "./socialPublishSchedules";
  * The planner never publishes and never edits products: after explicit owner approval it hands
  * approved feed posts to the existing chain (social_contents -> social_content_approvals ->
  * social_publish_intents -> social_publish_schedules); the existing scheduler/executor publishes.
- * Feed posts are SINGLE_IMAGE; the Reel is the rendered MP4, registered as the content's prepared
+ * Feed posts are SINGLE_IMAGE; each Reel is a rendered MP4, registered as the content's prepared
  * asset and published by the same chain as an Instagram Reel (carousel is not supported).
+ * A 14-day plan has 10 feed posts on 10 distinct products and 4 Reels that reuse earlier feed products.
  */
 
 export class MediaPlanningBlockedError extends Error {
@@ -83,18 +85,24 @@ export function getMediaPlan(db: DbClient, planId: string) {
   const plan = repo.getPlan(planId);
   if (!plan) throw new NotFoundError("Media plan not found");
   const products = new Map(repo.readPlannerProducts().map((p) => [p.id, p]));
+  const rows = repo.listItems(planId);
+  // Day number in the plan timezone (day 1 = start date).
+  const planDay = (iso: string) => Math.round((Date.parse(`${localDateOf(iso, plan.timezone)}T12:00:00Z`) - Date.parse(`${plan.startDate}T12:00:00Z`)) / 86_400_000) + 1;
   return {
     ...plan,
     rationale: parse(plan.rationale, {}),
-    items: repo.listItems(planId).map((item: any) => {
+    items: rows.map((item: any) => {
       const product = products.get(item.productId);
       const photoIds: string[] = parse(item.photoIdsJson, []);
+      // The feed post whose product this Reel reuses (an earlier post of the same product).
+      const source = item.contentType === "REEL" ? rows.find((f: any) => f.contentType === "FEED_POST" && f.productId === item.productId) : null;
       return {
-        id: item.id, itemIndex: item.itemIndex, contentType: item.contentType, postFormat: item.postFormat, plannedAt: item.plannedAt, timeBasis: item.timeBasis,
+        id: item.id, itemIndex: item.itemIndex, planDay: planDay(item.plannedAt), contentType: item.contentType, postFormat: item.postFormat, plannedAt: item.plannedAt, timeBasis: item.timeBasis,
         product: product ? { id: product.id, sku: product.sku, title: product.title, category: product.category } : { id: item.productId, sku: null, title: null, category: null },
         photos: photoIds.map((id) => ({ id, url: product?.photos.find((ph) => ph.id === id)?.url ?? null, hero: id === item.heroPhotoId })),
         heroPhotoId: item.heroPhotoId, caption: item.caption, hashtags: parse(item.hashtagsJson, []), hook: item.hook, frameTexts: parse(item.frameTextsJson, null), finalFrameText: item.finalFrameText,
         reel: item.contentType === "REEL" ? { status: item.reelAssetStatus, previewPath: item.reelAssetStatus === "RENDERED" ? `/api/media-planner/plans/${planId}/items/${item.id}/reel` : null } : null,
+        reusesFeedPost: source ? { itemId: source.id, planDay: planDay(source.plannedAt), plannedAt: source.plannedAt, sku: product?.sku ?? null } : null,
         rationale: item.rationale, status: item.status, version: item.version,
         socialChain: { socialContentId: item.socialContentId, preparedImageId: item.preparedImageId, approvalId: item.socialApprovalId, publishIntentId: item.publishIntentId, publishScheduleId: item.publishScheduleId },
       };
@@ -157,11 +165,14 @@ export async function generateMediaPlan(db: DbClient, input: { generatedBy: stri
   const dates = planDates(input.startDate ?? defaultStartDate(now, timeZone));
   const recommendation = recommendPostingHours(instagramEvidence(db), timeZone);
 
+  // Chronological drafts (item order = posting order): one feed post per feed day, one Reel per Reel day.
   type Draft = { key: string; product: EligibleProduct; kind: "feed" | "reel"; date: string; photoIds: string[] };
-  const drafts: Draft[] = [
-    ...selection.feed.map((product, i) => ({ key: `feed-${i}`, product, kind: "feed" as const, date: dates[i]!, photoIds: [product.photos[0]!.id] })),
-    { key: "reel", product: selection.reel, kind: "reel" as const, date: dates[REEL_DAY_INDEX]!, photoIds: selection.reel.photos.slice(0, REEL_MAX_PHOTOS).map((p) => p.id) },
-  ];
+  const drafts: Draft[] = dates.flatMap((date, day): Draft[] => {
+    const f = FEED_DAY_INDEXES.indexOf(day), r = REEL_DAY_INDEXES.indexOf(day);
+    if (f >= 0) { const product = selection.feed[f]!; return [{ key: `feed-${f}`, product, kind: "feed", date, photoIds: [product.photos[0]!.id] }]; }
+    if (r >= 0) { const product = selection.reels[r]!.product; return [{ key: `reel-${r}`, product, kind: "reel", date, photoIds: product.photos.slice(0, REEL_MAX_PHOTOS).map((p) => p.id) }]; }
+    return [];
+  });
   const requests: MediaCopyRequestItem[] = drafts.map((d) => ({ key: d.key, kind: d.kind, plannedDate: d.date, photoCount: d.photoIds.length, product: { sku: d.product.sku, title: d.product.title, category: d.product.category, brand: d.product.brand, condition: d.product.condition } }));
   const provider = deps.copyProvider === undefined ? createConfiguredMediaCopyProvider(env) : deps.copyProvider;
   let copy: Record<string, PlanItemCopy>, copySource: string;
@@ -171,14 +182,14 @@ export async function generateMediaPlan(db: DbClient, input: { generatedBy: stri
     copySource = provider.source;
   } catch (error) {
     copy = await new DeterministicMediaCopyProvider().generate(requests);
-    copySource = provider ? `deterministic_fallback:${error instanceof Error ? error.message.slice(0, 60) : "error"}` : "deterministic";
+    copySource = provider ? `deterministic_fallback:${copyFailureReason(error)}` : "deterministic";
   }
 
   const planId = randomUUID(), t = now.toISOString();
   const categories = new Set(drafts.map((d) => d.product.category ?? "uncategorised"));
   repo.insertPlan(
     { id: planId, startDate: dates[0]!, endDate: dates[dates.length - 1]!, timezone: timeZone, status: "DRAFT", generatedAt: t, generatedBy: input.generatedBy, copySource, timeRecommendation: recommendation.basis,
-      rationale: JSON.stringify({ selection: `${eligible.length} eligible products; ${FEED_POSTS} feed posts + 1 Reel over ${dates.length} days; ${categories.size} categories; no product repeated.`, time: recommendation.detail, format: "Feed posts are SINGLE_IMAGE: the Social Agent chain publishes one prepared image per post (carousel not supported yet).", reel: "Reel is rendered locally (ffmpeg) from real ERP photos on explicit request (Render Reel), must be rendered before approval, and is then published by the Social Agent chain as an Instagram Reel." }),
+      rationale: JSON.stringify({ selection: `${PLAN_DAYS} days; ${FEED_POSTS} feed posts + ${REELS} Reels; Reels reuse earlier feed products; ${categories.size} categories (${eligible.length} eligible products, ${new Set(drafts.map((d) => d.product.id)).size} used).`, time: recommendation.detail, format: "Feed posts are SINGLE_IMAGE: the Social Agent chain publishes one prepared image per post (carousel not supported yet).", reel: `Each Reel shows ${MIN_REEL_PHOTOS}-${REEL_MAX_PHOTOS} real ERP photos of a product posted earlier in the plan. Reels are rendered locally (ffmpeg) one at a time on explicit request (Render Reel), must all be rendered before approval, and are then published by the Social Agent chain as Instagram Reels.` }),
       createdAt: t, updatedAt: t },
     drafts.map((d, index) => {
       const c = copy[d.key]!;
@@ -210,13 +221,35 @@ export function editMediaPlanItem(db: DbClient, planId: string, itemId: string, 
   const eligible = eligibleProducts(repo.readPlannerProducts(), productPhotoStaticPath, used);
   const product = eligible.find((p) => p.id === productId);
   if (!product) throw new BadRequestError("Selected product is not eligible (active, in stock, with ready photos, not shared before)");
+  const isReel = item.contentType === "REEL";
+  if (isReel && product.photos.length < MIN_REEL_PHOTOS) throw new BadRequestError(`A Reel needs a product with at least ${MIN_REEL_PHOTOS} ready photos`);
   const productChanged = productId !== item.productId;
-  const photoIds = input.photoIds ?? (productChanged ? (item.contentType === "REEL" ? product.photos.slice(0, REEL_MAX_PHOTOS).map((p) => p.id) : [product.photos[0]!.id]) : parse<string[]>(item.photoIdsJson, []));
+  const photoIds = input.photoIds ?? (productChanged ? (isReel ? product.photos.slice(0, REEL_MAX_PHOTOS).map((p) => p.id) : [product.photos[0]!.id]) : parse<string[]>(item.photoIdsJson, []));
   if (photoIds.some((id) => !product.photos.some((p) => p.id === id))) throw new BadRequestError("Selected photos must be ready photos of the selected product");
   if (item.contentType === "FEED_POST" && photoIds.length !== 1) throw new BadRequestError("Feed posts publish one image (carousel publishing is not supported by the Social Agent chain yet)");
+  if (isReel && photoIds.length < MIN_REEL_PHOTOS) throw new BadRequestError(`A Reel needs at least ${MIN_REEL_PHOTOS} photos`);
   const heroPhotoId = input.heroPhotoId ?? (photoIds.includes(item.heroPhotoId) ? item.heroPhotoId : photoIds[0]!);
   if (!photoIds.includes(heroPhotoId)) throw new BadRequestError("Hero photo must be one of the selected photos");
   if (input.plannedAt && Date.parse(input.plannedAt) <= nowOf(deps).getTime()) throw new BadRequestError("Posting time must be in the future");
+  // The plan must keep the owner-decision structure after this edit: a Reel reuses one of this plan's
+  // feed products, posted earlier, used by no other Reel. A feed edit that would break a Reel is
+  // refused (not auto-repaired): resetting the Reel would still leave it featuring a product that no
+  // longer has a feed post, so the owner changes that Reel first.
+  const structure: PlanStructureItem[] = repo.listItems(planId).map((i: any) => ({
+    id: i.id, kind: i.contentType === "REEL" ? "reel" : "feed",
+    productId: i.id === itemId ? productId : i.productId,
+    plannedAt: i.id === itemId && input.plannedAt ? new Date(input.plannedAt).toISOString() : i.plannedAt,
+  }));
+  const violation = planStructureViolation(structure);
+  if (violation) {
+    const reelAt = structure.find((i) => i.id === violation.itemId)?.plannedAt.slice(0, 10);
+    throw new BadRequestError(
+      violation.code === "DUPLICATE_FEED_PRODUCT" ? "Each feed post must feature a different product"
+        : violation.code === "DUPLICATE_REEL_PRODUCT" ? "A product can be featured by only one Reel in a plan"
+          : isReel ? "A Reel must feature one of this plan's feed products whose feed post is earlier"
+            : `This change would leave the Reel on ${reelAt} without an earlier feed post of its product; change that Reel's product first`,
+    );
+  }
   const visualChanged = productChanged || JSON.stringify(photoIds) !== item.photoIdsJson;
   const ok = repo.editItem(itemId, input.expectedVersion, {
     productId, photoIdsJson: JSON.stringify(photoIds), heroPhotoId,
@@ -236,7 +269,9 @@ export function approveMediaPlan(db: DbClient, planId: string, actorId: string, 
   if (!plan) throw new NotFoundError("Media plan not found");
   if (plan.status === "APPROVED" || plan.status === "SCHEDULED") return getMediaPlan(db, planId); // idempotent
   // Fail closed: no rendered MP4 -> no approval -> no Reel schedule -> no Instagram publish (never an image fallback).
-  if (repo.listItems(planId).some((i: any) => i.contentType === "REEL" && (i.reelAssetStatus !== "RENDERED" || !i.reelAssetPath))) throw new ConflictError("Render the Reel before approving the plan");
+  const reels = repo.listItems(planId).filter((i: any) => i.contentType === "REEL");
+  const rendered = reels.filter((i: any) => i.reelAssetStatus === "RENDERED" && i.reelAssetPath).length;
+  if (rendered < reels.length) throw new ConflictError(`Render every Reel before approving the plan (${rendered}/${reels.length} rendered)`);
   const t = nowOf(deps).toISOString();
   if (!repo.setPlanStatus(planId, ["READY_FOR_REVIEW"], { status: "APPROVED", approvedAt: t, approvedByAdminUserId: actorId, updatedAt: t })) throw new ConflictError("Only a plan awaiting review can be approved");
   return getMediaPlan(db, planId);
@@ -267,7 +302,9 @@ function reslotDelayedPlanItems(db: DbClient, plan: any, deps: MediaPlannerDeps)
   const recommendation = recommendPostingHours(plan.timeRecommendation === "TIME_RECOMMENDATION_DATA_DRIVEN" ? instagramEvidence(db) : [], plan.timezone);
   const result = reslotDelayedItems(
     all.map((i: any) => ({ id: i.id, kind: i.contentType === "REEL" ? "reel" as const : "feed" as const, plannedAt: i.plannedAt,
-      locked: i.status === "SCHEDULED" || Boolean(i.publishScheduleId) || Boolean(repo.findScheduleByRequestId(deterministicRequestId(i.id, "schedule"))) })),
+      locked: i.status === "SCHEDULED" || Boolean(i.publishScheduleId) || Boolean(repo.findScheduleByRequestId(deterministicRequestId(i.id, "schedule"))),
+      // A Reel stays after the feed post of its product.
+      after: i.contentType === "REEL" ? all.find((f: any) => f.contentType === "FEED_POST" && f.productId === i.productId)?.id ?? null : null })),
     nowOf(deps), plan.timezone, recommendation, plan.endDate,
   );
   if (!result.plannedAt.size) return;
@@ -342,7 +379,7 @@ export async function scheduleMediaPlan(db: DbClient, planId: string, actorId: s
     const schedule = await createSocialPublishScheduleService(db, driver, () => nowOf(deps).getTime()).create({ publishIntentId: intent.id, requestId: deterministicRequestId(item.id, "schedule"), requestedPublicationAt: item.plannedAt }, actorId);
     repo.patchItem(item.id, { publishScheduleId: schedule.id, status: "SCHEDULED", updatedAt: t() });
   }
-  // SCHEDULED only when every item - all 4 feed posts AND the Reel - is in the Social Agent schedule.
+  // SCHEDULED only when every item - all 10 feed posts AND all 4 Reels - is in the Social Agent schedule.
   if (repo.listItems(planId).every((i: any) => i.status === "SCHEDULED")) repo.setPlanStatus(planId, ["APPROVED"], { status: "SCHEDULED", scheduledAt: t(), updatedAt: t() });
   return getMediaPlan(db, planId);
 }
@@ -366,10 +403,12 @@ export async function getMediaPlannerReadiness(db: DbClient, deps: MediaPlannerD
   const plan = getLatestMediaPlan(db);
   const items: { contentType: string; status: string }[] = plan?.items ?? [];
   const feedScheduled = items.filter((i) => i.contentType === "FEED_POST" && i.status === "SCHEDULED").length;
-  const reelScheduled = items.some((i) => i.contentType === "REEL" && i.status === "SCHEDULED");
+  const reelItems: { status: string; reel: { status: string | null } | null }[] = plan?.items.filter((i: { contentType: string }) => i.contentType === "REEL") ?? [];
+  const reelsScheduled = reelItems.filter((i) => i.status === "SCHEDULED").length;
   const scheduledCount = items.filter((i) => i.status === "SCHEDULED").length;
-  // Workflow state, not infrastructure: a PENDING Reel never affects technicallyReady.
-  const reelAssetStatus: string | null = plan?.items.find((i: { contentType: string }) => i.contentType === "REEL")?.reel?.status ?? null;
+  // Workflow state, not infrastructure: a PENDING Reel never affects technicallyReady. With several
+  // Reels this is the first not-yet-rendered Reel's status (RENDERED only when all are rendered).
+  const reelAssetStatus: string | null = reelItems.length ? (reelItems.find((i) => i.reel?.status !== "RENDERED")?.reel?.status ?? "RENDERED") : null;
   const technicalBlockers = [
     // Shared products leave the pool, so stock only matters while no approved plan covers the next posts.
     ...(eligible.length < MIN_ELIGIBLE_PRODUCTS && !["APPROVED", "SCHEDULED"].includes(plan?.status ?? "") ? [`INSUFFICIENT_ELIGIBLE_PRODUCTS:${eligible.length}/${MIN_ELIGIBLE_PRODUCTS}`] : []),
@@ -405,7 +444,11 @@ export async function getMediaPlannerReadiness(db: DbClient, deps: MediaPlannerD
     planStatus: plan?.status ?? null,
     planApproved: Boolean(plan && ["APPROVED", "SCHEDULED"].includes(plan.status)),
     feedPostsScheduled: feedScheduled,
-    reelScheduled,
+    feedPostsRequired: FEED_POSTS,
+    /** true only when every Reel of the plan is scheduled. */
+    reelScheduled: reelItems.length > 0 && reelsScheduled === reelItems.length,
+    reelsScheduled,
+    reelsRequired: REELS,
     reelAssetStatus,
     technicallyReady: technicalBlockers.length === 0,
     ready: blockers.length === 0,
