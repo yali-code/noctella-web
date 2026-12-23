@@ -72,6 +72,14 @@ describe("Product Stock Label page (Sprint 137)", () => {
     screen.getByRole("button", { name: /Print/ }).click();
     expect(print).toHaveBeenCalledOnce();
   });
+  it("shows a category-based SKU without the redundant display-only prefix", async () => {
+    mockLoads(product({ sku: "Cam-dig-0001" }), categoriesWithSlug("digital-cameras"));
+    render(<ProductLabelPage params={{ id: "product-9" }} />);
+    await waitFor(() => expect(barcodeCalls).toHaveLength(1));
+    expect(await screen.findByText("Cam-dig-0001")).toBeInTheDocument();
+    expect(screen.queryByText(/·\s*Cam-dig-0001/)).not.toBeInTheDocument();
+    expect(barcodeCalls[0][1]).toBe("Cam-dig-0001");
+  });
   it("isolates label printing from the shared Admin shell without changing screen layout", async () => {
     mockLoads();
     const { container } = render(<AdminShell><ProductLabelPage params={{ id: "product-9" }} /></AdminShell>);
