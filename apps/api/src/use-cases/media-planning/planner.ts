@@ -57,6 +57,13 @@ export function selectPlanProducts(products: readonly EligibleProduct[]): { feed
 // ---------------------------------------------------------------- posting times
 
 export type TimeBasis = "TIME_RECOMMENDATION_DATA_DRIVEN" | "TIME_RECOMMENDATION_POLICY_BASED";
+/** Social Agent chain links of a plan item: any non-null link means the hand-off has started. */
+export interface PlanItemChainLinks {
+  readonly socialContentId: string | null; readonly preparedImageId: string | null; readonly socialApprovalId: string | null;
+  readonly publishIntentId: string | null; readonly publishScheduleId: string | null;
+}
+export const hasChainLink = (item: PlanItemChainLinks) =>
+  Boolean(item.socialContentId || item.preparedImageId || item.socialApprovalId || item.publishIntentId || item.publishScheduleId);
 export interface PublishedPerformance { readonly publishedAt: string; readonly reach: number }
 /** Data-driven only with enough Noctella evidence: >= 12 published media with known reach and >= 3 samples in the chosen hour. */
 export const MIN_MEDIA_FOR_DATA_DRIVEN = 12;
@@ -104,6 +111,44 @@ export function slotFor(date: string, timeZone: string, recommendation: ReturnTy
   const base = recommendation.feedHour !== null ? { hour: recommendation.feedHour, minute: 0 } : weekend ? DEFAULT_TIME_POLICY.weekend : DEFAULT_TIME_POLICY.weekday;
   const minutes = base.hour * 60 + base.minute + (kind === "reel" ? DEFAULT_TIME_POLICY.reelOffsetMinutes : 0);
   return zonedTimeToUtc(date, Math.floor(minutes / 60) % 24, minutes % 60, timeZone);
+}
+
+/** Time basis of an item whose planned time had passed when the owner handed the plan off. */
+export const RESCHEDULED_AFTER_DELAY = "RESCHEDULED_AFTER_DELAY";
+export interface ReslotItem {
+  readonly id: string; readonly kind: "feed" | "reel"; readonly plannedAt: string;
+  /** Already scheduled (or a schedule exists for it): never moved, its replay needs the exact time. */
+  readonly locked: boolean;
+}
+
+const localDateOf = (instant: string | Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(instant));
+
+/**
+ * Re-slots unscheduled items whose planned time is not in the future (a delayed hand-off) using
+ * the same slot rule as generation (slotFor). Items keep their original relative order; future and
+ * locked items keep their time; no two feed posts share a local day; the Reel keeps its offset on
+ * the day of the item before it. Returns only the moved items and the (possibly extended) end date.
+ */
+export function reslotDelayedItems(
+  items: readonly ReslotItem[], now: Date, timeZone: string, recommendation: ReturnType<typeof recommendPostingHours>, endDate: string,
+): { plannedAt: Map<string, string>; endDate: string } {
+  const nowMs = now.getTime();
+  const keeps = (item: ReslotItem) => item.locked || Date.parse(item.plannedAt) > nowMs;
+  const feedDays = new Set(items.filter((i) => i.kind === "feed" && keeps(i)).map((i) => localDateOf(i.plannedAt, timeZone)));
+  const moved = new Map<string, string>();
+  let cursor = localDateOf(now, timeZone), lastDay = endDate;
+  // Stable sort: chronological, ties keep the given (item index) order.
+  for (const item of [...items].sort((a, b) => Date.parse(a.plannedAt) - Date.parse(b.plannedAt))) {
+    if (keeps(item)) continue;
+    let day = cursor;
+    while ((item.kind === "feed" && feedDays.has(day)) || Date.parse(slotFor(day, timeZone, recommendation, item.kind)) <= nowMs) day = planDates(day, 2)[1]!;
+    moved.set(item.id, slotFor(day, timeZone, recommendation, item.kind));
+    if (item.kind === "feed") feedDays.add(day);
+    cursor = day;
+    if (day > lastDay) lastDay = day;
+  }
+  return { plannedAt: moved, endDate: lastDay };
 }
 
 // ---------------------------------------------------------------- copy contract + edits

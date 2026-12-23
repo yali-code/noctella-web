@@ -11,8 +11,8 @@ import { access, constants as fsConstants } from "node:fs/promises";
 import { createMediaPlanRepository } from "../repositories/media-planning/sqlite";
 import { createSqliteSocialAnalyticsRepository } from "../repositories/analytics/socialAnalyticsSqlite";
 import {
-  DEFAULT_PLANNER_TIMEZONE, defaultStartDate, editPlanItemSchema, eligibleProducts, FEED_POSTS, MIN_ELIGIBLE_PRODUCTS, planDates, recommendPostingHours,
-  REEL_DAY_INDEX, REEL_MAX_PHOTOS, selectPlanProducts, slotFor, type EligibleProduct, type PlanItemCopy, type PublishedPerformance,
+  DEFAULT_PLANNER_TIMEZONE, defaultStartDate, editPlanItemSchema, eligibleProducts, FEED_POSTS, hasChainLink, MIN_ELIGIBLE_PRODUCTS, planDates, recommendPostingHours,
+  REEL_DAY_INDEX, REEL_MAX_PHOTOS, RESCHEDULED_AFTER_DELAY, reslotDelayedItems, selectPlanProducts, slotFor, type EligibleProduct, type PlanItemCopy, type PublishedPerformance,
 } from "../use-cases/media-planning/planner";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors";
 import { getInstagramPublishingReadiness } from "./instagramPublishingReadiness";
@@ -242,12 +242,41 @@ export function approveMediaPlan(db: DbClient, planId: string, actorId: string, 
   return getMediaPlan(db, planId);
 }
 
+/** Rejects an unapproved plan, or withdraws an APPROVED plan whose hand-off has not started. */
 export function rejectMediaPlan(db: DbClient, planId: string, deps: MediaPlannerDeps = {}) {
   const repo = createMediaPlanRepository(db);
-  if (!repo.getPlan(planId)) throw new NotFoundError("Media plan not found");
+  const plan = repo.getPlan(planId);
+  if (!plan) throw new NotFoundError("Media plan not found");
   const t = nowOf(deps).toISOString();
+  if (plan.status === "APPROVED") {
+    // Also checks for content created by an interrupted hand-off whose link was not yet recorded.
+    if (repo.listItems(planId).some((i: any) => hasChainLink(i) || repo.findSocialContentByConcept(`media-plan-item:${i.id}`))) {
+      throw new ConflictError("Plan is already partly handed off to the Social Agent and cannot be withdrawn");
+    }
+    if (!repo.setPlanStatus(planId, ["APPROVED"], { status: "REJECTED", rejectedAt: t, updatedAt: t })) throw new ConflictError("Plan changed. Reload before withdrawing.");
+    return getMediaPlan(db, planId);
+  }
   if (!repo.setPlanStatus(planId, ["READY_FOR_REVIEW", "DRAFT"], { status: "REJECTED", rejectedAt: t, updatedAt: t })) throw new ConflictError("Only an unapproved plan can be rejected");
   return getMediaPlan(db, planId);
+}
+
+/** Moves past-due unscheduled items to future slots before the hand-off (see reslotDelayedItems). */
+function reslotDelayedPlanItems(db: DbClient, plan: any, deps: MediaPlannerDeps) {
+  const repo = createMediaPlanRepository(db);
+  const all = repo.listItems(plan.id);
+  const recommendation = recommendPostingHours(plan.timeRecommendation === "TIME_RECOMMENDATION_DATA_DRIVEN" ? instagramEvidence(db) : [], plan.timezone);
+  const result = reslotDelayedItems(
+    all.map((i: any) => ({ id: i.id, kind: i.contentType === "REEL" ? "reel" as const : "feed" as const, plannedAt: i.plannedAt,
+      locked: i.status === "SCHEDULED" || Boolean(i.publishScheduleId) || Boolean(repo.findScheduleByRequestId(deterministicRequestId(i.id, "schedule"))) })),
+    nowOf(deps), plan.timezone, recommendation, plan.endDate,
+  );
+  if (!result.plannedAt.size) return;
+  const t = nowOf(deps).toISOString(), extended = result.endDate !== plan.endDate;
+  const updates = all.filter((i: any) => result.plannedAt.has(i.id)).map((i: any) => ({ id: i.id, set: {
+    plannedAt: result.plannedAt.get(i.id)!, timeBasis: RESCHEDULED_AFTER_DELAY, updatedAt: t,
+    rationale: `${i.rationale} Re-slotted at hand-off: the planned time ${i.plannedAt} had passed.${extended ? ` Plan end date extended to ${result.endDate}.` : ""}`,
+  } }));
+  if (!repo.applyReslot(plan.id, updates, { endDate: result.endDate, updatedAt: t })) throw new ConflictError("Only an approved plan can be scheduled");
 }
 
 // ---------------------------------------------------------------- hand-off to the Social Agent chain
@@ -266,9 +295,14 @@ export async function scheduleMediaPlan(db: DbClient, planId: string, actorId: s
   const driver = driverOf(deps);
   const social = createSocialContentService(db, driver);
   const t = () => nowOf(deps).toISOString();
+  // A delayed hand-off: the schedule service only accepts future times, so past-due items are
+  // re-slotted (and recorded) before any schedule is created.
+  if (plan.status === "APPROVED") reslotDelayedPlanItems(db, plan, deps);
 
   for (const item of repo.listItems(planId)) {
     if (item.status === "SCHEDULED") continue;
+    // A plan withdrawn while this hand-off was running is not handed off any further.
+    if (repo.getPlan(planId)?.status !== "APPROVED") throw new ConflictError("Only an approved plan can be scheduled");
     const isReel = item.contentType === "REEL";
     // Fail closed: a Reel is only handed off with its completed, valid rendered MP4 - never as an image post.
     if (isReel && (item.reelAssetStatus !== "RENDERED" || !item.reelAssetPath)) throw new ConflictError("Reel asset is not rendered; render the Reel before scheduling");
@@ -333,6 +367,7 @@ export async function getMediaPlannerReadiness(db: DbClient, deps: MediaPlannerD
   const items: { contentType: string; status: string }[] = plan?.items ?? [];
   const feedScheduled = items.filter((i) => i.contentType === "FEED_POST" && i.status === "SCHEDULED").length;
   const reelScheduled = items.some((i) => i.contentType === "REEL" && i.status === "SCHEDULED");
+  const scheduledCount = items.filter((i) => i.status === "SCHEDULED").length;
   // Workflow state, not infrastructure: a PENDING Reel never affects technicallyReady.
   const reelAssetStatus: string | null = plan?.items.find((i: { contentType: string }) => i.contentType === "REEL")?.reel?.status ?? null;
   const technicalBlockers = [
@@ -348,6 +383,9 @@ export async function getMediaPlannerReadiness(db: DbClient, deps: MediaPlannerD
     ...(plan ? [] : ["NO_PLAN"]),
     ...(plan && !["APPROVED", "SCHEDULED"].includes(plan.status) ? [`PLAN_${plan.status}`] : []),
     ...(plan && reelAssetStatus && reelAssetStatus !== "RENDERED" && plan.status !== "REJECTED" ? [`REEL_${reelAssetStatus}`] : []),
+    // Approval alone publishes nothing: only a completed hand-off (SCHEDULED) makes the pilot ready.
+    ...(plan?.status === "APPROVED" ? ["PLAN_APPROVED_NOT_SCHEDULED"] : []),
+    ...(plan && scheduledCount > 0 && scheduledCount < items.length ? [`PLAN_PARTIALLY_SCHEDULED:${scheduledCount}/${items.length}`] : []),
   ];
   return {
     eligibleProductCount: eligible.length,

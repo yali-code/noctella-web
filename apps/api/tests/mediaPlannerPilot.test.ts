@@ -17,7 +17,7 @@ import {
   approveMediaPlan, deterministicRequestId, editMediaPlanItem, generateMediaPlan, getMediaPlannerReadiness, MediaPlanningBlockedError,
   getLatestMediaPlan, rejectMediaPlan, renderPlanReel, scheduleMediaPlan, type MediaPlannerDeps,
 } from "../src/services/mediaPlanner";
-import { recommendPostingHours, zonedTimeToUtc } from "../src/use-cases/media-planning/planner";
+import { recommendPostingHours, reslotDelayedItems, zonedTimeToUtc } from "../src/use-cases/media-planning/planner";
 
 /**
  * Media Planning Agent pilot: planner proposes -> owner approves -> Social Agent chain executes.
@@ -321,12 +321,95 @@ describe("Media Planning Agent - review, approval and Social Agent hand-off", ()
     const partial = getLatestMediaPlan(db)!;
     expect(partial.status).toBe("APPROVED");
     expect(partial.items.filter((i) => i.status === "SCHEDULED")).toHaveLength(4);
+    expect((await getMediaPlannerReadiness(db, deps())).blockers).toEqual(expect.arrayContaining(["PLAN_APPROVED_NOT_SCHEDULED", "PLAN_PARTIALLY_SCHEDULED:4/5"]));
     expect(db.select().from(schema.socialContents).all().some((c) => c.contentType === "reel")).toBe(false);
     await renderPlanReel(db, plan.id, reel.id, deps());
     const done = await scheduleMediaPlan(db, plan.id, actorId, deps());
     expect(done.status).toBe("SCHEDULED");
     expect(done.items.every((i) => i.status === "SCHEDULED")).toBe(true);
     await expect(renderPlanReel(db, plan.id, reel.id, deps())).rejects.toThrow(/before scheduling|re-rendered/);
+  });
+
+  it("an approved plan with no Social Agent links can be withdrawn and its products return to the pool", async () => {
+    seedProducts(7);
+    const plan = await generateMediaPlan(db, { generatedBy: actorId }, deps());
+    await renderReelOf(plan.id);
+    approveMediaPlan(db, plan.id, actorId, deps());
+    const repo = createMediaPlanRepository(db);
+    const productIds = plan.items.map((i) => i.product.id);
+    expect(productIds.every((id) => repo.readUsedSocialProductIds().has(id))).toBe(true);
+    await expect(generateMediaPlan(db, { generatedBy: actorId }, deps())).rejects.toMatchObject({ blockers: ["INSUFFICIENT_ELIGIBLE_PRODUCTS:2/5"] });
+
+    expect(rejectMediaPlan(db, plan.id, deps()).status).toBe("REJECTED");
+    expect(productIds.some((id) => repo.readUsedSocialProductIds().has(id))).toBe(false);
+    expect((await generateMediaPlan(db, { generatedBy: actorId }, deps())).status).toBe("READY_FOR_REVIEW");
+    expect(db.select().from(schema.socialContents).all()).toHaveLength(0);
+  });
+
+  it("withdrawal is refused once any item is linked to the Social Agent chain", async () => {
+    seedProducts(7);
+    const plan = await generateMediaPlan(db, { generatedBy: actorId }, deps());
+    await renderReelOf(plan.id);
+    approveMediaPlan(db, plan.id, actorId, deps());
+    render.mockRejectedValueOnce(new Error("disk full")); // hand-off stops after the first content is linked
+    await expect(scheduleMediaPlan(db, plan.id, actorId, deps())).rejects.toThrow();
+    expect(() => rejectMediaPlan(db, plan.id, deps())).toThrow(/partly handed off/);
+    expect(getLatestMediaPlan(db)!.status).toBe("APPROVED");
+  });
+
+  it("a delayed hand-off re-slots past items to future days in order, keeps future items, and stays idempotent on retry", async () => {
+    seedProducts(7);
+    const plan = await generateMediaPlan(db, { generatedBy: actorId }, deps());
+    await renderReelOf(plan.id);
+    approveMediaPlan(db, plan.id, actorId, deps());
+    // Tue 2030-10-08 19:30 Sofia: feed posts of Sun/Mon/Tue (19:00) are past; the Reel (20:30) and Wed's post are not.
+    const late = deps({ now: () => new Date("2030-10-08T16:30:00.000Z") });
+    const original = getLatestMediaPlan(db)!.items;
+    const feed = original.filter((i) => i.contentType === "FEED_POST"), reel = original.find((i) => i.contentType === "REEL")!;
+
+    render.mockRejectedValueOnce(new Error("disk full")); // first attempt fails after re-slotting was recorded
+    await expect(scheduleMediaPlan(db, plan.id, actorId, late)).rejects.toThrow();
+    const counts = () => [schema.socialContents, schema.socialContentApprovals, schema.socialPublishIntents, schema.socialPublishSchedules].map((t) => db.select().from(t).all().length);
+    expect(counts()).toEqual([1, 0, 0, 0]);
+    const resloted = getLatestMediaPlan(db)!;
+    const at = (id: string) => resloted.items.find((i) => i.id === id)!;
+    // Thu 19:00, Fri 19:00 (EEST, UTC+3), Sat 11:00 - never on Wed, which keeps its own feed post.
+    expect(feed.slice(0, 3).map((i) => at(i.id).plannedAt)).toEqual(["2030-10-10T16:00:00.000Z", "2030-10-11T16:00:00.000Z", "2030-10-12T08:00:00.000Z"]);
+    expect(feed.slice(0, 3).every((i) => at(i.id).timeBasis === "RESCHEDULED_AFTER_DELAY" && /Re-slotted at hand-off/.test(at(i.id).rationale))).toBe(true);
+    expect(at(feed[3]!.id)).toMatchObject({ plannedAt: feed[3]!.plannedAt, timeBasis: "TIME_RECOMMENDATION_POLICY_BASED" });
+    expect(at(reel.id)).toMatchObject({ plannedAt: reel.plannedAt, timeBasis: "TIME_RECOMMENDATION_POLICY_BASED" });
+    expect(resloted.endDate).toBe("2030-10-12");
+
+    const done = await scheduleMediaPlan(db, plan.id, actorId, late);
+    expect(done.status).toBe("SCHEDULED");
+    expect(done.items.every((i) => i.status === "SCHEDULED")).toBe(true);
+    expect(done.items.map((i) => i.plannedAt)).toEqual(resloted.items.map((i) => i.plannedAt)); // retry never re-slots again
+    expect(db.select().from(schema.socialPublishSchedules).all().map((s) => s.requestedPublicationAt).sort()).toEqual(done.items.map((i) => i.plannedAt).sort());
+    expect(counts()).toEqual([5, 5, 5, 5]);
+    await scheduleMediaPlan(db, plan.id, actorId, deps({ now: () => new Date("2030-10-20T12:00:00.000Z") }));
+    expect(counts()).toEqual([5, 5, 5, 5]);
+    expect(getLatestMediaPlan(db)!.items.map((i) => i.plannedAt)).toEqual(done.items.map((i) => i.plannedAt));
+    expect(publishing.publishInstagramImage).not.toHaveBeenCalled();
+  });
+
+  it("re-slotting (pure): weekday/weekend slots, Reel +90 min, locked and future items untouched, across the Europe/Sofia DST end", () => {
+    const policy = recommendPostingHours([], "Europe/Sofia");
+    // Fri 2030-10-25 21:00 EEST; DST ends Sun 2030-10-27 04:00 -> EET (UTC+2).
+    const result = reslotDelayedItems([
+      { id: "a", kind: "feed", plannedAt: "2030-10-24T16:00:00.000Z", locked: false },
+      { id: "b", kind: "feed", plannedAt: "2030-10-25T16:00:00.000Z", locked: false },
+      { id: "r", kind: "reel", plannedAt: "2030-10-25T17:30:00.000Z", locked: false },
+      { id: "c", kind: "feed", plannedAt: "2030-10-23T16:00:00.000Z", locked: true },
+      { id: "s", kind: "feed", plannedAt: "2030-10-26T08:00:00.000Z", locked: false },
+    ], new Date("2030-10-25T18:00:00.000Z"), "Europe/Sofia", policy, "2030-10-26");
+    expect(Object.fromEntries(result.plannedAt)).toEqual({
+      a: "2030-10-27T09:00:00.000Z", // Sat is taken by "s" -> Sun 11:00 EET
+      b: "2030-10-28T17:00:00.000Z", // Mon 19:00 EET
+      r: "2030-10-28T18:30:00.000Z", // Reel: Mon 19:00 + 90 min, the day of the item before it
+    });
+    expect(result.endDate).toBe("2030-10-28");
+    expect(reslotDelayedItems([{ id: "x", kind: "feed", plannedAt: "2030-10-26T08:00:00.000Z", locked: false }], new Date("2030-10-25T18:00:00.000Z"), "Europe/Sofia", policy, "2030-10-26"))
+      .toEqual({ plannedAt: new Map(), endDate: "2030-10-26" });
   });
 
   it("readiness reports counts and blockers without secrets", async () => {
@@ -352,6 +435,8 @@ describe("Media Planning Agent - review, approval and Social Agent hand-off", ()
     expect(await getMediaPlannerReadiness(db, ready)).toMatchObject({ technicallyReady: true, ready: false, ffmpegAvailable: true, planStatus: "READY_FOR_REVIEW", reelAssetStatus: "PENDING", blockers: ["PLAN_READY_FOR_REVIEW", "REEL_PENDING"] });
     await renderPlanReel(db, plan.id, plan.items.find((i) => i.contentType === "REEL")!.id, ready);
     approveMediaPlan(db, plan.id, actorId, ready);
+    // Approved but not handed off: nothing would publish, so the pilot is not ready.
+    expect(await getMediaPlannerReadiness(db, ready)).toMatchObject({ technicallyReady: true, ready: false, planStatus: "APPROVED", feedPostsScheduled: 0, blockers: ["PLAN_APPROVED_NOT_SCHEDULED"] });
     await scheduleMediaPlan(db, plan.id, actorId, ready);
     expect(await getMediaPlannerReadiness(db, ready)).toMatchObject({ ready: true, blockers: [], feedPostsScheduled: 4, reelScheduled: true, planStatus: "SCHEDULED" });
   });
