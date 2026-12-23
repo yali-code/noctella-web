@@ -54,12 +54,31 @@ export default function MediaPlannerPage() {
   const [plan, setPlan] = useState<MediaPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [handOffError, setHandOffError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     try { setReadiness(await mediaPlannerApi.readiness()); setPlan((await mediaPlannerApi.latest()).plan); } catch (e) { setError(e instanceof Error ? e.message : "Load failed"); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
-  const act = async (fn: () => Promise<MediaPlan>) => { setBusy(true); setError(null); try { setPlan(await fn()); setReadiness(await mediaPlannerApi.readiness()); } catch (e) { setError(e instanceof Error ? e.message : "Action failed"); } finally { setBusy(false); } };
+  const act = async (fn: () => Promise<MediaPlan>) => { setBusy(true); setError(null); setHandOffError(null); try { setPlan(await fn()); setReadiness(await mediaPlannerApi.readiness()); } catch (e) { setError(e instanceof Error ? e.message : "Action failed"); } finally { setBusy(false); } };
+  const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+  /** Hand-off to the Social Agent chain; a failure stays visible next to the retry button. */
+  const handOff = async (planId: string) => {
+    try { setPlan(await mediaPlannerApi.schedule(planId)); setHandOffError(null); } catch (e) { setHandOffError(message(e, "Hand-off failed")); }
+  };
+  // Approval alone publishes nothing, so a successful approval continues straight into the hand-off
+  // (two separate API calls; the server endpoints stay separate).
+  const approveAndHandOff = async (planId: string) => {
+    setBusy(true); setError(null); setHandOffError(null);
+    try { setPlan(await mediaPlannerApi.approve(planId)); await handOff(planId); } catch (e) { setError(message(e, "Approval failed")); }
+    finally { await mediaPlannerApi.readiness().then(setReadiness, () => undefined); setBusy(false); }
+  };
+  const retryHandOff = async (planId: string) => {
+    setBusy(true); setError(null);
+    try { await handOff(planId); } finally { await mediaPlannerApi.readiness().then(setReadiness, () => undefined); setBusy(false); }
+  };
   const editable = plan?.status === "READY_FOR_REVIEW";
+  const notScheduled = plan?.status === "APPROVED" && !plan.items.every((i) => i.status === "SCHEDULED");
+  const withdrawable = plan?.status === "APPROVED" && plan.items.every((i) => !Object.values(i.socialChain ?? {}).some(Boolean));
   // Approval fails closed server-side until the Reel MP4 is rendered; mirror it here.
   const reelRendered = Boolean(plan?.items.every((i) => !i.reel || i.reel.status === "RENDERED"));
 
@@ -73,10 +92,13 @@ export default function MediaPlannerPage() {
     </div> : null}
     <p>
       <button type="button" style={control} disabled={busy} onClick={() => act(() => mediaPlannerApi.generate())}>Generate new plan</button>{" "}
-      {plan && editable ? <><button type="button" style={control} disabled={busy || !reelRendered} title={reelRendered ? undefined : "Render the Reel before approving"} onClick={() => act(() => mediaPlannerApi.approve(plan.id))}>Approve plan</button>{" "}
+      {plan && editable ? <><button type="button" style={control} disabled={busy || !reelRendered} title={reelRendered ? undefined : "Render the Reel before approving"} onClick={() => approveAndHandOff(plan.id)}>Approve plan</button>{" "}
         <button type="button" style={control} disabled={busy} onClick={() => act(() => mediaPlannerApi.reject(plan.id))}>Reject plan</button></> : null}{" "}
-      {plan && (plan.status === "APPROVED" || plan.status === "SCHEDULED") ? <button type="button" style={control} disabled={busy} onClick={() => act(() => mediaPlannerApi.schedule(plan.id))}>Hand off to Social Agent (schedule)</button> : null}
+      {plan && (plan.status === "APPROVED" || plan.status === "SCHEDULED") ? <button type="button" style={control} disabled={busy} onClick={() => retryHandOff(plan.id)}>Hand off to Social Agent (schedule)</button> : null}{" "}
+      {plan && withdrawable ? <button type="button" style={control} disabled={busy} onClick={() => act(() => mediaPlannerApi.reject(plan.id))}>Withdraw plan</button> : null}
     </p>
+    {notScheduled ? <p role="alert" style={{ color: "#c86a6a", fontWeight: 600 }}>Approved but NOT scheduled — nothing will be published until hand-off succeeds.</p> : null}
+    {handOffError ? <p role="alert" style={{ color: "#c86a6a" }}>Hand-off to the Social Agent failed: {handOffError}</p> : null}
     {plan ? <>
       <p>Plan {plan.startDate} → {plan.endDate} ({plan.timezone}) · status <strong>{statusLabel(plan.status)}</strong> · copy {plan.copySource} · {statusLabel(plan.timeRecommendation)}</p>
       {editable && !reelRendered ? <p>Review the plan, then render the Reel - approval is available once the Reel is rendered.</p> : null}

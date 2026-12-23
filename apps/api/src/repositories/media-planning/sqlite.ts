@@ -49,6 +49,17 @@ export function createMediaPlanRepository(db: any) {
     findSocialContentByConcept(concept: string): string | null {
       return (db.select({ id: schema.socialContents.id }).from(schema.socialContents).where(eq(schema.socialContents.concept, concept)).get() as any)?.id ?? null;
     },
+    findScheduleByRequestId(requestId: string): string | null {
+      return (db.select({ id: schema.socialPublishSchedules.id }).from(schema.socialPublishSchedules).where(eq(schema.socialPublishSchedules.requestId, requestId)).get() as any)?.id ?? null;
+    },
+    /** Writes re-slotted item times (and an extended plan end date) atomically, only while the plan is APPROVED. */
+    applyReslot(planId: string, updates: readonly { id: string; set: Partial<typeof items.$inferInsert> }[], planSet: Partial<typeof plans.$inferInsert>): boolean {
+      return db.transaction((tx: any) => {
+        if (tx.update(plans).set(planSet).where(and(eq(plans.id, planId), eq(plans.status, "APPROVED"))).run().changes !== 1) return false;
+        for (const u of updates) tx.update(items).set(u.set).where(and(eq(items.id, u.id), eq(items.planId, planId))).run();
+        return true;
+      });
+    },
     findApprovalByRequestId(requestId: string): string | null {
       return (db.select({ id: schema.socialContentApprovals.id }).from(schema.socialContentApprovals).where(eq(schema.socialContentApprovals.requestId, requestId)).get() as any)?.id ?? null;
     },

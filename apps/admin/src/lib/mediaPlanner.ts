@@ -6,6 +6,7 @@ export interface MediaPlanItem {
   photos: { id: string; url: string | null; hero: boolean }[]; heroPhotoId: string;
   caption: string; hashtags: string[]; hook: string | null; frameTexts: string[] | null; finalFrameText: string | null;
   reel: { status: string | null; previewPath: string | null } | null; rationale: string; status: string; version: number;
+  socialChain: { socialContentId: string | null; preparedImageId: string | null; approvalId: string | null; publishIntentId: string | null; publishScheduleId: string | null };
 }
 export interface MediaPlan {
   id: string; startDate: string; endDate: string; timezone: string; status: string; generatedAt: string; copySource: string;
