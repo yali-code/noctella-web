@@ -1,6 +1,9 @@
 import { Router } from "express";
 import { requirePermission } from "../auth/permissions";
-import { db } from "../db/client";
+import { db, dbRuntime } from "../db/client";
+import * as sqliteSchema from "../db/schema.sqlite";
+import * as postgresSchema from "../db/schema.postgres";
+import { categorySkuEnabled, stockCategoryOptions } from "../repositories/product-write/categorySku";
 import {
   archiveCategory,
   deleteCategory,
@@ -23,6 +26,15 @@ router.get("/", requirePermission("products.view"), async (req, res) => {
   } catch (err) {
     handleRouteError(err, res);
   }
+});
+
+router.get("/stock-acceptance-options", requirePermission("products.view"), async (_req, res) => {
+  try {
+    const schema = dbRuntime.driver === "sqlite" ? sqliteSchema : postgresSchema;
+    const nodes = await (db as any).select().from(schema.categories);
+    const codes = categorySkuEnabled() ? await (db as any).select().from(schema.categorySkuCodes) : [];
+    res.json({ items: stockCategoryOptions(nodes, codes, categorySkuEnabled()) });
+  } catch (err) { handleRouteError(err, res); }
 });
 
 router.get("/:id", requirePermission("products.view"), async (req, res) => {

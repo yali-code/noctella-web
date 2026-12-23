@@ -89,6 +89,30 @@ afterAll(() => {
 });
 
 describe("POST /api/ai-product-intakes/:id/stock-acceptance", () => {
+  it("uses coded hierarchy only when enabled and preserves the HTTP retry contract", async () => {
+    const previous = process.env.AI_INTAKE_CATEGORY_SKU_ENABLED;
+    process.env.AI_INTAKE_CATEGORY_SKU_ENABLED = "true";
+    try {
+      const { categorySkuCodes } = await import("../src/db/schema.sqlite");
+      const parent = await createCategory(db, { name: "Cameras & Optics SKU", displayOrder: 0, isActive: true } as any);
+      const leaf = await createCategory(db, { name: "Digital Cameras SKU", parentId: parent.id, displayOrder: 0, isActive: true } as any);
+      await db.insert(categorySkuCodes).values([{ categoryId: parent.id, parentCategoryId: null, code: "Cam" }, { categoryId: leaf.id, parentCategoryId: parent.id, code: "dig" }]);
+      await request(app).get("/api/categories/stock-acceptance-options").expect(401);
+      const options = await request(app).get("/api/categories/stock-acceptance-options").set("Cookie", managerCookie).expect(200);
+      expect(options.body.items).toContainEqual({ id: leaf.id, name: leaf.name, path: `${parent.name} > ${leaf.name}`, skuPrefix: "Cam-dig", stockAcceptanceAllowed: true });
+      const { intakeId, proposalUpdatedAt } = await readyIntakeViaRoute();
+      await request(app).post(`/api/ai-product-intakes/${intakeId}/stock-acceptance`).set("Cookie", managerCookie).send(baseStockAcceptanceBody({ categoryId: parent.id, expectedProposalUpdatedAt: proposalUpdatedAt })).expect(400);
+      const body = baseStockAcceptanceBody({ categoryId: leaf.id, expectedProposalUpdatedAt: proposalUpdatedAt });
+      const first = await request(app).post(`/api/ai-product-intakes/${intakeId}/stock-acceptance`).set("Cookie", managerCookie).send(body).expect(201);
+      expect(first.body.sku).toBe("Cam-dig-0001");
+      const retry = await request(app).post(`/api/ai-product-intakes/${intakeId}/stock-acceptance`).set("Cookie", managerCookie).send(body).expect(200);
+      expect(retry.body.id).toBe(first.body.id); expect(retry.body.sku).toBe(first.body.sku);
+      // The separate explicit-SKU legacy path still accepts an unrelated manual identifier.
+      const manual = await readyIntakeViaRoute();
+      const saved = await request(app).post(`/api/ai-product-intakes/${manual.intakeId}/save-as-draft`).set("Cookie", managerCookie).send({ sku: "MANUAL-CODED-FEATURE-ON", categoryId: leaf.id, type: "unique_item", priceEur: 1, expectedProposalUpdatedAt: manual.proposalUpdatedAt }).expect(201);
+      expect(saved.body.sku).toBe("MANUAL-CODED-FEATURE-ON");
+    } finally { if (previous === undefined) delete process.env.AI_INTAKE_CATEGORY_SKU_ENABLED; else process.env.AI_INTAKE_CATEGORY_SKU_ENABLED = previous; }
+  });
   it("requires a condition from the approved list", async () => {
     for (const condition of [undefined, "", "Excellent"]) {
       const res = await request(app).post("/api/ai-product-intakes/any-intake/stock-acceptance").set("Cookie", managerCookie).send(baseStockAcceptanceBody({ condition }));

@@ -29,10 +29,29 @@ function intake(overrides: Record<string, unknown> = {}) {
 const proposal = { id: "p1", intakeId: "intake-1", updatedAt: "2026-01-01T00:00:00.000Z" } as any;
 
 function mockCategories() {
-  vi.spyOn(api, "get").mockResolvedValue({ items: [{ id: "cat-1", name: "Category One" }], total: 1, page: 1, pageSize: 100 });
+  vi.spyOn(api, "get").mockResolvedValue({ items: [{ id: "cat-1", name: "Category One", path: "Category One", stockAcceptanceAllowed: true, skuPrefix: null }], total: 1, page: 1, pageSize: 100 });
 }
 
 describe("ApplyAndFinalizeSection (Sprint 137: warehouse-simplified Stock Acceptance)", () => {
+  it("shows the identity-resolved hierarchy and disables uncoded parent categories", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({ items: [
+      { id: "parent", name: "Cameras & Optics", path: "Cameras & Optics", skuPrefix: null, stockAcceptanceAllowed: false },
+      { id: "cat-1", name: "Digital Cameras", path: "Cameras & Optics > Digital Cameras", skuPrefix: "Cam-dig", stockAcceptanceAllowed: true },
+    ] });
+    render(<ApplyAndFinalizeSection intakeId="intake-1" intake={intake()} photos={[]} proposal={proposal} onIntakeChanged={vi.fn()} onPhotosReload={vi.fn()} />);
+    expect(await screen.findByRole("option", { name: "Cameras & Optics > Digital Cameras (Cam-dig)" })).toBeEnabled();
+    expect(screen.getByRole("option", { name: "Cameras & Optics" })).toBeDisabled();
+    expect(api.get).toHaveBeenCalledWith("/api/categories/stock-acceptance-options");
+  });
+  it("fails closed when the category options cannot load", async () => {
+    vi.spyOn(api, "get").mockRejectedValue(new Error("offline"));
+    const accept = vi.spyOn(aiProductIntakesLib.aiProductIntakesApi, "acceptIntoStock");
+    render(<ApplyAndFinalizeSection intakeId="intake-1" intake={intake()} photos={[]} proposal={proposal} onIntakeChanged={vi.fn()} onPhotosReload={vi.fn()} />);
+    expect(await screen.findByText(/Unable to load Stock Acceptance categories/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Accept into Stock" }));
+    expect(screen.getByRole("button", { name: "Confirm Stock Acceptance" })).toBeDisabled();
+    expect(accept).not.toHaveBeenCalled();
+  });
   it.each(["25", "0"])("keeps acquisition collapsed and sends trimmed fields once with purchase cost %s", async (cost) => {
     const user = userEvent.setup();
     mockCategories();

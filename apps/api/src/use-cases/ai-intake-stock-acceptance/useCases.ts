@@ -13,6 +13,7 @@ import { computePhotoSetFingerprint } from "../../ai-intake/photoSetFingerprint"
 import { createProductSchema, type CreateProductInput } from "../../validation/product";
 import { createProductWithInventoryInTransactionUseCase } from "../product-write/useCases";
 import { allocateNextProductSkuInTransaction, categoryExistsInTransaction } from "../../repositories/product-write/drizzle";
+import { allocateCategorySkuInTransaction, categorySkuEnabled } from "../../repositories/product-write/categorySku";
 import type { AiIntakeApplyTransactionCapability } from "../../services/aiIntakeApplyTransactionCapabilityForDb";
 import { enqueueAiSalesPreparationInTransaction } from "../../services/aiSalesPreparationOutbox";
 
@@ -193,7 +194,10 @@ export async function stockAcceptanceUseCase(capability: AiIntakeApplyTransactio
         return chain(categoryExistsInTransaction(ctx.tx, ctx.schema, input.categoryId, ctx.execution), (categoryExists) => {
           if (!categoryExists) throw new BadRequestError(`Category "${input.categoryId}" does not exist`);
 
-          return chain(allocateNextProductSkuInTransaction(ctx.tx, ctx.schema, ctx.execution), (sku) => {
+          const allocation = categorySkuEnabled()
+            ? allocateCategorySkuInTransaction(ctx.tx, ctx.schema, ctx.execution, input.categoryId)
+            : allocateNextProductSkuInTransaction(ctx.tx, ctx.schema, ctx.execution);
+          return chain(allocation, (sku) => {
             const candidate: CreateProductInput = createProductSchema.parse({
               sku,
               categoryId: input.categoryId,

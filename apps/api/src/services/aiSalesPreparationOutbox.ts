@@ -55,7 +55,14 @@ export function enqueueAiSalesPreparationInTransaction(
     (tx.insert(table).values(values) as unknown as { run(): void }).run();
     return undefined;
   }
-  return tx.insert(table).values(values) as unknown as Promise<void>;
+  // Drizzle's PgInsert is a lazy thenable, not an instanceof Promise. The caller's
+  // synchronous/async chain must receive a real Promise or this insert is skipped.
+  // PostgreSQL timestamp columns need Date inputs and JSONB needs the object payload.
+  return Promise.resolve(tx.insert(table).values({
+    ...values,
+    payload: { productId: input.productId, intakeId: input.intakeId },
+    availableAt: new Date(now), createdAt: new Date(now), updatedAt: new Date(now),
+  })).then(() => undefined);
 }
 
 /**

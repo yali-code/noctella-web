@@ -62,6 +62,16 @@ function categoriesWithSlug(slug: string) {
 }
 
 describe("Product Stock Label page (Sprint 137)", () => {
+  it("prints the new category SKU using the unchanged CODE128 payload", async () => {
+    mockLoads(product({ sku: "Cam-dig-0001" }));
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    render(<ProductLabelPage params={{ id: "product-9" }} />);
+    await waitFor(() => expect(barcodeCalls).toHaveLength(1));
+    expect(barcodeCalls[0][1]).toBe("Cam-dig-0001");
+    expect(barcodeCalls[0][2]).toMatchObject({ format: "CODE128" });
+    screen.getByRole("button", { name: /Print/ }).click();
+    expect(print).toHaveBeenCalledOnce();
+  });
   it("isolates label printing from the shared Admin shell without changing screen layout", async () => {
     mockLoads();
     const { container } = render(<AdminShell><ProductLabelPage params={{ id: "product-9" }} /></AdminShell>);
