@@ -5,8 +5,9 @@ import { mediaPlannerApi, type MediaPlan, type MediaPlanItem, type MediaPlannerR
 import { control, panel, statusLabel } from "../styles";
 
 /**
- * Media Planning Agent - owner review. The planner proposes a 4-day plan; the owner edits and
- * approves; scheduling hands approved feed posts to the existing Social Agent publishing chain.
+ * Media Planning Agent - owner review. The planner proposes a 14-day plan (10 feed posts + 4 Reels
+ * that reuse earlier feed products); the owner edits, renders each Reel and approves; scheduling
+ * hands the approved items to the existing Social Agent publishing chain.
  * Nothing on this page publishes directly.
  */
 const toLocalInput = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
@@ -29,8 +30,9 @@ function ItemEditor({ plan, item, editable, onSaved, onError }: { plan: MediaPla
     } catch (e) { onError(e instanceof Error ? e.message : "Save failed"); }
   };
   return <article className="card" style={panel}>
-    <h3>{item.contentType === "REEL" ? "Reel" : `Feed post (${statusLabel(item.postFormat)})`} · {new Date(item.plannedAt).toLocaleString()} <small>({statusLabel(item.timeBasis)})</small></h3>
+    <h3>Day {item.planDay} · {item.contentType === "REEL" ? "Reel" : `Feed post (${statusLabel(item.postFormat)})`} · {new Date(item.plannedAt).toLocaleString()} <small>({statusLabel(item.timeBasis)})</small></h3>
     <p><strong>{item.product.title}</strong> · {item.product.sku} · {item.product.category ?? "Uncategorised"} · status {statusLabel(item.status)}</p>
+    {item.contentType === "REEL" ? <p>{item.reusesFeedPost ? `Reuses the feed post of day ${item.reusesFeedPost.planDay} · ${item.reusesFeedPost.sku ?? item.product.sku ?? "unknown SKU"}` : "No earlier feed post of this product"}</p> : null}
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       {item.photos.map((p) => p.url ? <button key={p.id} type="button" disabled={!editable || item.contentType === "REEL"} onClick={() => setHeroPhotoId(p.id)} style={{ border: p.id === heroPhotoId ? "2px solid var(--noctella-antique-gold)" : "1px solid transparent", padding: 0, background: "none" }}>
         <img src={resolveApiAssetUrl(p.url)} alt="" width={96} height={96} style={{ objectFit: "cover" }} /></button> : null)}
@@ -40,7 +42,13 @@ function ItemEditor({ plan, item, editable, onSaved, onError }: { plan: MediaPla
       {item.reel.previewPath ? <video src={resolveApiAssetUrl(item.reel.previewPath)} controls muted crossOrigin="use-credentials" style={{ maxHeight: 360 }} /> : null}
       {editable && item.reel.status !== "RENDERED" ? <button type="button" style={control} disabled={rendering} onClick={async () => { setRendering(true); try { onSaved(await mediaPlannerApi.renderReel(plan.id, item.id)); } catch (e) { onError(e instanceof Error ? e.message : "Render failed"); } finally { setRendering(false); } }}>{rendering ? "Rendering Reel…" : "Render Reel"}</button> : null}
     </div> : null}
-    <label>Product ID<input style={control} value={productId} disabled={!editable} onChange={(e) => setProductId(e.target.value)} /></label>
+    {item.contentType === "REEL"
+      // A Reel reuses one of this plan's earlier feed products (the server also checks photos and other Reels).
+      ? <label>Reel product<select style={control} value={productId} disabled={!editable} onChange={(e) => setProductId(e.target.value)}>
+        {plan.items.filter((f) => f.contentType === "FEED_POST" && Date.parse(f.plannedAt) < Date.parse(item.plannedAt)).map((f) =>
+          <option key={f.id} value={f.product.id}>Day {f.planDay} · {f.product.sku ?? f.product.id}</option>)}
+      </select></label>
+      : <label>Product ID<input style={control} value={productId} disabled={!editable} onChange={(e) => setProductId(e.target.value)} /></label>}
     <label>Caption<textarea style={{ ...control, width: "100%", minHeight: 100 }} value={caption} disabled={!editable} onChange={(e) => setCaption(e.target.value)} /></label>
     <label>Hashtags<input style={{ ...control, width: "100%" }} value={hashtags} disabled={!editable} onChange={(e) => setHashtags(e.target.value)} /></label>
     <label>Posting time<input type="datetime-local" style={control} value={plannedAt} disabled={!editable} onChange={(e) => setPlannedAt(e.target.value)} /></label>
@@ -79,20 +87,22 @@ export default function MediaPlannerPage() {
   const editable = plan?.status === "READY_FOR_REVIEW";
   const notScheduled = plan?.status === "APPROVED" && !plan.items.every((i) => i.status === "SCHEDULED");
   const withdrawable = plan?.status === "APPROVED" && plan.items.every((i) => !Object.values(i.socialChain ?? {}).some(Boolean));
-  // Approval fails closed server-side until the Reel MP4 is rendered; mirror it here.
-  const reelRendered = Boolean(plan?.items.every((i) => !i.reel || i.reel.status === "RENDERED"));
+  // Approval fails closed server-side until every Reel MP4 is rendered; mirror it here.
+  const reels = plan?.items.filter((i) => i.reel) ?? [];
+  const reelsRendered = reels.filter((i) => i.reel!.status === "RENDERED").length;
+  const reelRendered = reelsRendered === reels.length;
 
   return <section>
-    <h2>Media Planner · 4-day Instagram plan</h2>
+    <h2>Media Planner · 14-day Instagram plan</h2>
     {error ? <p role="alert">{error}</p> : null}
     {readiness ? <div className="card" style={panel}>
       <p>Eligible products: {readiness.eligibleProductCount}/{readiness.requiredProductCount} · Instagram publishing {readiness.instagramPublishingReady ? "ready" : "not ready"} · Reel renderer {readiness.ffmpegAvailable ? `ready (${readiness.ffmpegSource})` : "unavailable"} · Video delivery {readiness.publicVideoDeliveryReady ? "ready" : "not ready"} · Copy {readiness.copyProvider}</p>
-      <p>Scheduled: {readiness.feedPostsScheduled}/4 feed posts · Reel {readiness.reelScheduled ? "scheduled" : `not scheduled${readiness.reelAssetStatus ? ` (${statusLabel(readiness.reelAssetStatus)})` : ""}`} · {readiness.ready ? "Pilot ready" : readiness.technicallyReady ? "Technically ready" : "Not ready"}</p>
+      <p>Scheduled: {readiness.feedPostsScheduled}/{readiness.feedPostsRequired} feed posts · {readiness.reelsScheduled}/{readiness.reelsRequired} Reels{readiness.reelScheduled || !readiness.reelAssetStatus ? "" : ` (${statusLabel(readiness.reelAssetStatus)})`} · {readiness.ready ? "Pilot ready" : readiness.technicallyReady ? "Technically ready" : "Not ready"}</p>
       {readiness.blockers.length ? <p>Blockers: {readiness.blockers.map(statusLabel).join(", ")}</p> : <p>No blockers.</p>}
     </div> : null}
     <p>
       <button type="button" style={control} disabled={busy} onClick={() => act(() => mediaPlannerApi.generate())}>Generate new plan</button>{" "}
-      {plan && editable ? <><button type="button" style={control} disabled={busy || !reelRendered} title={reelRendered ? undefined : "Render the Reel before approving"} onClick={() => approveAndHandOff(plan.id)}>Approve plan</button>{" "}
+      {plan && editable ? <><button type="button" style={control} disabled={busy || !reelRendered} title={reelRendered ? undefined : "Render every Reel before approving"} onClick={() => approveAndHandOff(plan.id)}>Approve plan</button>{" "}
         <button type="button" style={control} disabled={busy} onClick={() => act(() => mediaPlannerApi.reject(plan.id))}>Reject plan</button></> : null}{" "}
       {plan && (plan.status === "APPROVED" || plan.status === "SCHEDULED") ? <button type="button" style={control} disabled={busy} onClick={() => retryHandOff(plan.id)}>Hand off to Social Agent (schedule)</button> : null}{" "}
       {plan && withdrawable ? <button type="button" style={control} disabled={busy} onClick={() => act(() => mediaPlannerApi.reject(plan.id))}>Withdraw plan</button> : null}
@@ -101,7 +111,7 @@ export default function MediaPlannerPage() {
     {handOffError ? <p role="alert" style={{ color: "#c86a6a" }}>Hand-off to the Social Agent failed: {handOffError}</p> : null}
     {plan ? <>
       <p>Plan {plan.startDate} → {plan.endDate} ({plan.timezone}) · status <strong>{statusLabel(plan.status)}</strong> · copy {plan.copySource} · {statusLabel(plan.timeRecommendation)}</p>
-      {editable && !reelRendered ? <p>Review the plan, then render the Reel - approval is available once the Reel is rendered.</p> : null}
+      {editable && !reelRendered ? <p>Review the plan, then render each Reel ({reelsRendered}/{reels.length} rendered) - approval is available once every Reel is rendered.</p> : null}
       {Object.values(plan.rationale).map((line) => <p key={line}><small>{line}</small></p>)}
       {plan.items.map((item) => <ItemEditor key={item.id} plan={plan} item={item} editable={editable} onSaved={setPlan} onError={setError} />)}
     </> : <p>No plan yet.</p>}

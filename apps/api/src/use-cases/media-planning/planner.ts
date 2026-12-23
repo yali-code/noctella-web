@@ -1,16 +1,23 @@
 import { z } from "zod";
 
 /**
- * Media Planning Agent (pure): selects ERP products and their REAL stored photos for a 4-day
- * Instagram plan (4 feed posts + 1 Reel) and recommends posting times. Deterministic - the AI is
+ * Media Planning Agent (pure): selects ERP products and their REAL stored photos for a 14-day
+ * Instagram plan (10 feed posts + 4 Reels) and recommends posting times. Deterministic - the AI is
  * only used later for copy. Never invents products or images; never publishes.
  */
 
-/** One plan uses 4 feed products and 1 Reel product; a product is never shared twice, so no spare pool is required. */
-export const MIN_ELIGIBLE_PRODUCTS = 5;
-export const PLAN_DAYS = 4;
-export const FEED_POSTS = 4;
-export const REEL_DAY_INDEX = 2; // third day carries both a feed post and the Reel
+/** Plan layout (owner decision): 14 days, 10 feed posts, 4 Reels; each Reel reuses an earlier feed product. */
+export const PLAN_DAYS = 14;
+export const FEED_POSTS = 10;
+export const REELS = 4;
+/** Zero-based day offsets from the start date (day 1 = 0): feed posts on days 1, 2, 3, 5, 6, 8, 9, 10, 12, 13. */
+export const FEED_DAY_INDEXES: readonly number[] = Object.freeze([0, 1, 2, 4, 5, 7, 8, 9, 11, 12]);
+/** Reels on days 4, 7, 11, 14 (no feed post on those days). */
+export const REEL_DAY_INDEXES: readonly number[] = Object.freeze([3, 6, 10, 13]);
+/** A plan uses 10 distinct products (the Reels reuse 4 of them). */
+export const MIN_ELIGIBLE_PRODUCTS = FEED_POSTS;
+/** A Reel shows more of its product's real photos: never a 1-photo Reel. */
+export const MIN_REEL_PHOTOS = 2;
 export const REEL_MAX_PHOTOS = 6;
 export const ELIGIBLE_PRODUCT_STATUSES = ["published", "approved"] as const;
 export const HASHTAGS_PER_ITEM = 5;
@@ -35,23 +42,69 @@ export function eligibleProducts(rows: readonly PlannerProductRow[], photoPathPr
     .filter((p) => p.photos.length > 0);
 }
 
+export interface PlanSelection {
+  /** Feed products in feed-day order (feed[i] is posted on FEED_DAY_INDEXES[i]). */
+  readonly feed: EligibleProduct[];
+  /** Reel k (on REEL_DAY_INDEXES[k]) reuses feed[feedIndex], whose feed post is earlier. */
+  readonly reels: { readonly product: EligibleProduct; readonly feedIndex: number }[];
+}
+const categoryOf = (p: EligibleProduct) => p.category ?? "~uncategorised";
+const reelCapable = (p: EligibleProduct) => p.photos.length >= MIN_REEL_PHOTOS;
+/** Number of feed posts before Reel day `reelDay`: the Reel's product must be among them. */
+const feedPostsBefore = (reelDay: number) => FEED_DAY_INDEXES.filter((d) => d < reelDay).length;
+
 /**
  * Category-diverse order: round-robin across categories (alphabetical), newest product first
- * within a category. The Reel product prefers the most real photos (4+), and is not reused as a
- * feed hero, so 5 distinct products appear across the plan.
+ * within a category; the first 10 are the feed products. When fewer than 4 of them have >= 2 Ready
+ * photos, reel-capable spares replace non-capable feed products (same category first, otherwise the
+ * most repeated category). The Reels go to the feed products with the most photos, and feed posts
+ * are ordered so every Reel's product is posted earlier. No product is used by two Reels.
  */
-export function selectPlanProducts(products: readonly EligibleProduct[]): { feed: EligibleProduct[]; reel: EligibleProduct } | { blocker: string } {
+export function selectPlanProducts(products: readonly EligibleProduct[]): PlanSelection | { blocker: string } {
   if (products.length < MIN_ELIGIBLE_PRODUCTS) return { blocker: `INSUFFICIENT_ELIGIBLE_PRODUCTS:${products.length}/${MIN_ELIGIBLE_PRODUCTS}` };
+  const capableCount = products.filter(reelCapable).length;
+  if (capableCount < REELS) return { blocker: `INSUFFICIENT_REEL_PRODUCTS:${capableCount}/${REELS}` };
   const byCategory = new Map<string, EligibleProduct[]>();
-  for (const p of [...products].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.sku.localeCompare(b.sku))) {
-    const key = p.category ?? "~uncategorised";
-    byCategory.set(key, [...(byCategory.get(key) ?? []), p]);
-  }
+  for (const p of [...products].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.sku.localeCompare(b.sku))) byCategory.set(categoryOf(p), [...(byCategory.get(categoryOf(p)) ?? []), p]);
   const queues = [...byCategory.keys()].sort().map((k) => [...byCategory.get(k)!]);
   const ordered: EligibleProduct[] = [];
   while (queues.some((q) => q.length)) for (const q of queues) { const next = q.shift(); if (next) ordered.push(next); }
-  const reel = [...ordered].sort((a, b) => Math.min(b.photos.length, REEL_MAX_PHOTOS) - Math.min(a.photos.length, REEL_MAX_PHOTOS) || ordered.indexOf(a) - ordered.indexOf(b))[0]!;
-  return { feed: ordered.filter((p) => p.id !== reel.id).slice(0, FEED_POSTS), reel };
+
+  const feed = ordered.slice(0, FEED_POSTS);
+  for (const spare of ordered.slice(FEED_POSTS).filter(reelCapable)) {
+    if (feed.filter(reelCapable).length >= REELS) break;
+    const inFeed = (category: string) => feed.filter((p) => categoryOf(p) === category).length;
+    const replaceable = feed.map((p, i) => ({ p, i })).filter(({ p }) => !reelCapable(p));
+    const target = replaceable.find(({ p }) => categoryOf(p) === categoryOf(spare))
+      ?? [...replaceable].sort((a, b) => inFeed(categoryOf(b.p)) - inFeed(categoryOf(a.p)) || b.i - a.i)[0]!;
+    feed[target.i] = spare;
+  }
+
+  const photoScore = (p: EligibleProduct) => Math.min(p.photos.length, REEL_MAX_PHOTOS);
+  const order = [...feed];
+  const reelProducts = feed.filter(reelCapable).sort((a, b) => photoScore(b) - photoScore(a) || feed.indexOf(a) - feed.indexOf(b)).slice(0, REELS)
+    .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  // Reel k takes the k-th Reel product in feed order; one posted too late moves forward to the last
+  // feed slot before its Reel (earlier Reel products sit before that slot, so they stay valid).
+  reelProducts.forEach((p, k) => {
+    const limit = feedPostsBefore(REEL_DAY_INDEXES[k]!);
+    if (order.indexOf(p) >= limit) { order.splice(order.indexOf(p), 1); order.splice(limit - 1, 0, p); }
+  });
+  return { feed: order, reels: reelProducts.map((product) => ({ product, feedIndex: order.indexOf(product) })) };
+}
+
+export interface PlanStructureItem { readonly id: string; readonly kind: "feed" | "reel"; readonly productId: string; readonly plannedAt: string }
+export type PlanStructureViolation = "DUPLICATE_FEED_PRODUCT" | "DUPLICATE_REEL_PRODUCT" | "REEL_WITHOUT_EARLIER_FEED_POST";
+/** Owner-decision invariants: distinct feed products, one Reel per product, every Reel after its product's feed post. */
+export function planStructureViolation(items: readonly PlanStructureItem[]): { code: PlanStructureViolation; itemId: string } | null {
+  const feed = items.filter((i) => i.kind === "feed"), reels = items.filter((i) => i.kind === "reel");
+  const duplicate = (list: readonly PlanStructureItem[]) => list.find((i, n) => list.findIndex((j) => j.productId === i.productId) !== n);
+  const feedDuplicate = duplicate(feed);
+  if (feedDuplicate) return { code: "DUPLICATE_FEED_PRODUCT", itemId: feedDuplicate.id };
+  const reelDuplicate = duplicate(reels);
+  if (reelDuplicate) return { code: "DUPLICATE_REEL_PRODUCT", itemId: reelDuplicate.id };
+  const orphan = reels.find((r) => !feed.some((f) => f.productId === r.productId && Date.parse(f.plannedAt) < Date.parse(r.plannedAt)));
+  return orphan ? { code: "REEL_WITHOUT_EARLIER_FEED_POST", itemId: orphan.id } : null;
 }
 
 // ---------------------------------------------------------------- posting times
@@ -119,16 +172,20 @@ export interface ReslotItem {
   readonly id: string; readonly kind: "feed" | "reel"; readonly plannedAt: string;
   /** Already scheduled (or a schedule exists for it): never moved, its replay needs the exact time. */
   readonly locked: boolean;
+  /** A Reel's source feed post: when that post is moved to or past the Reel, the Reel moves after it. */
+  readonly after?: string | null;
 }
 
-const localDateOf = (instant: string | Date, timeZone: string) =>
+export const localDateOf =(instant: string | Date, timeZone: string) =>
   new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(instant));
 
 /**
  * Re-slots unscheduled items whose planned time is not in the future (a delayed hand-off) using
  * the same slot rule as generation (slotFor). Items keep their original relative order; future and
- * locked items keep their time; no two feed posts share a local day; the Reel keeps its offset on
- * the day of the item before it. Returns only the moved items and the (possibly extended) end date.
+ * locked items keep their time; no two feed posts (and no two Reels) share a local day; a moved Reel keeps its offset
+ * on the day of the item before it. An unlocked Reel whose source feed post was moved to or past it
+ * moves too, so a Reel never precedes its feed post. Returns only the moved items and the (possibly
+ * extended) end date.
  */
 export function reslotDelayedItems(
   items: readonly ReslotItem[], now: Date, timeZone: string, recommendation: ReturnType<typeof recommendPostingHours>, endDate: string,
@@ -136,15 +193,19 @@ export function reslotDelayedItems(
   const nowMs = now.getTime();
   const keeps = (item: ReslotItem) => item.locked || Date.parse(item.plannedAt) > nowMs;
   const feedDays = new Set(items.filter((i) => i.kind === "feed" && keeps(i)).map((i) => localDateOf(i.plannedAt, timeZone)));
+  const reelDays = new Set(items.filter((i) => i.kind === "reel" && keeps(i)).map((i) => localDateOf(i.plannedAt, timeZone)));
+  const taken = (kind: ReslotItem["kind"], day: string) => (kind === "feed" ? feedDays : reelDays).has(day);
   const moved = new Map<string, string>();
   let cursor = localDateOf(now, timeZone), lastDay = endDate;
   // Stable sort: chronological, ties keep the given (item index) order.
   for (const item of [...items].sort((a, b) => Date.parse(a.plannedAt) - Date.parse(b.plannedAt))) {
-    if (keeps(item)) continue;
+    const source = item.after ? moved.get(item.after) : undefined;
+    const sourceOvertook = !item.locked && source !== undefined && Date.parse(source) >= Date.parse(item.plannedAt);
+    if (keeps(item) && !sourceOvertook) continue;
     let day = cursor;
-    while ((item.kind === "feed" && feedDays.has(day)) || Date.parse(slotFor(day, timeZone, recommendation, item.kind)) <= nowMs) day = planDates(day, 2)[1]!;
+    while (taken(item.kind, day) || Date.parse(slotFor(day, timeZone, recommendation, item.kind)) <= nowMs) day = planDates(day, 2)[1]!;
     moved.set(item.id, slotFor(day, timeZone, recommendation, item.kind));
-    if (item.kind === "feed") feedDays.add(day);
+    (item.kind === "feed" ? feedDays : reelDays).add(day);
     cursor = day;
     if (day > lastDay) lastDay = day;
   }
