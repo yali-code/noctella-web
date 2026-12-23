@@ -51,6 +51,8 @@ export interface AiIntakePhotoStorageKeyResolver {
 export interface AiIntakeAllowedCategory {
   id: string;
   name: string;
+  /** Full display path ("Root > Leaf"). Present only for Stock Acceptance-eligible leaves when category SKUs are enabled. */
+  path?: string;
 }
 
 /**

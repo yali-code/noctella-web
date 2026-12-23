@@ -85,10 +85,17 @@ export class OpenAiIntakeGenerationProvider implements AiIntakeGenerationProvide
     // text so the model has a real basis for choosing between the allowed ids.
     const allowedCategories = context.allowedCategories ?? [];
     const allowedCategoryIds = allowedCategories.map((category) => category.id);
+    // Paths are supplied only for eligible Stock Acceptance leaves (category SKUs enabled); the
+    // flat list (flag OFF) keeps its original text exactly.
+    const leafPaths = allowedCategories.length > 0 && allowedCategories.every((category) => category.path);
     const categoryListText =
-      allowedCategories.length > 0
-        ? `Available categories (choose suggestedCategoryId from this exact list, or null): ${allowedCategories.map((category) => `${category.id} = ${category.name}`).join("; ")}`
-        : "No categories are currently available - suggestedCategoryId must be null.";
+      allowedCategories.length === 0
+        ? "No categories are currently available - suggestedCategoryId must be null."
+        : leafPaths
+          ? "Available subcategories, shown as full paths (choose suggestedCategoryId from this exact list, or null). " +
+            "Choose the most specific subcategory that genuinely fits the item. If you are uncertain or none fits, return null - " +
+            `never guess and never invent a category id: ${allowedCategories.map((category) => `${category.id} = ${category.path}`).join("; ")}`
+          : `Available categories (choose suggestedCategoryId from this exact list, or null): ${allowedCategories.map((category) => `${category.id} = ${category.name}`).join("; ")}`;
 
     const body = {
       model: this.config.model,

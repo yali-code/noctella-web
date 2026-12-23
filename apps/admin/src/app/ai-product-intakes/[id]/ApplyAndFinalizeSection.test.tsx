@@ -43,6 +43,43 @@ describe("ApplyAndFinalizeSection (Sprint 137: warehouse-simplified Stock Accept
     expect(screen.getByRole("option", { name: "Cameras & Optics" })).toBeDisabled();
     expect(api.get).toHaveBeenCalledWith("/api/categories/stock-acceptance-options");
   });
+  describe("AI category suggestion", () => {
+    const options = [
+      { id: "root", name: "Cameras & Optics", path: "Cameras & Optics", skuPrefix: null, stockAcceptanceAllowed: false },
+      { id: "dig", name: "Digital Cameras", path: "Cameras & Optics > Digital Cameras", skuPrefix: "Cam-dig", stockAcceptanceAllowed: true },
+      { id: "len", name: "Camera Lenses", path: "Cameras & Optics > Camera Lenses", skuPrefix: "Cam-len", stockAcceptanceAllowed: true },
+    ];
+    const renderWith = (suggestedCategoryId: string) => {
+      vi.spyOn(api, "get").mockResolvedValue({ items: options });
+      return render(<ApplyAndFinalizeSection intakeId="intake-1" intake={intake()} photos={[]} proposal={{ ...proposal, suggestedCategoryId }} onIntakeChanged={vi.fn()} onPhotosReload={vi.fn()} />);
+    };
+    it("preselects a valid AI-suggested leaf without a warning", async () => {
+      renderWith("dig");
+      expect(await screen.findByDisplayValue("Cameras & Optics > Digital Cameras (Cam-dig)")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    it("never preselects an ineligible root suggestion and warns instead", async () => {
+      renderWith("root");
+      expect(await screen.findByRole("alert")).toHaveTextContent('The AI-suggested category "Cameras & Optics" cannot be used for Stock Acceptance');
+      expect(screen.getByDisplayValue("Select category")).toBeInTheDocument();
+    });
+    it("warns for an unknown legacy suggestion and clears the warning after a valid manual choice", async () => {
+      const user = userEvent.setup();
+      renderWith("deleted-legacy-id");
+      expect(await screen.findByRole("alert")).toHaveTextContent("The AI-suggested category cannot be used for Stock Acceptance");
+      await user.selectOptions(screen.getByDisplayValue("Select category"), "len");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    it("preserves an explicit operator override, including clearing the suggestion", async () => {
+      const user = userEvent.setup();
+      renderWith("dig");
+      const select = await screen.findByDisplayValue("Cameras & Optics > Digital Cameras (Cam-dig)");
+      await user.selectOptions(select, "len");
+      expect(select).toHaveValue("len");
+      await user.selectOptions(select, "");
+      await waitFor(() => expect(select).toHaveValue(""));
+    });
+  });
   it("fails closed when the category options cannot load", async () => {
     vi.spyOn(api, "get").mockRejectedValue(new Error("offline"));
     const accept = vi.spyOn(aiProductIntakesLib.aiProductIntakesApi, "acceptIntoStock");
