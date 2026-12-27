@@ -36,7 +36,7 @@ describe("Stock page (Sprint 137)", () => {
     mockLoads();
     render(<StockPage />);
     await screen.findByText("Canon Camera");
-    expect(screen.getByText("Camera")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("Camera")).toBeInTheDocument();
   });
 
   it("shows Quantity, SKU, and Status columns", async () => {
@@ -111,5 +111,34 @@ describe("Stock page (Sprint 137)", () => {
     await user.click(screen.getByRole("button", { name: "Custom Range" }));
     expect(screen.getByLabelText("From")).toBeInTheDocument();
     expect(screen.getByLabelText("Through")).toBeInTheDocument();
+  });
+
+  it("filters by category, includes subcategories, and keeps the date filter", async () => {
+    const recent = new Date().toISOString();
+    vi.spyOn(stockLib, "listStockProducts").mockResolvedValue({ items: [
+      product({ id: "p1", title: "Canon IXUS Digital", categoryId: "cat-digital" }),
+      product({ id: "p2", title: "Konica Film Camera", categoryId: "cat-film" }),
+      product({ id: "p3", title: "Parker Pen", categoryId: "cat-pen" }),
+    ] as any, total: 3, page: 1, pageSize: 100 });
+    vi.spyOn(stockLib, "listStockMovements").mockResolvedValue({ items: ["p1", "p2", "p3"].map((id) => ({ id: `m-${id}`, productId: id, createdAt: recent, type: "manual_adjustment", idempotencyKey: `product-create-stock:${id}`, quantityDelta: 1 })) as any, total: 3, page: 1, pageSize: 100 });
+    vi.spyOn(api, "get").mockResolvedValue({ items: [
+      { id: "cat-camera", name: "Cameras", displayOrder: 0, isActive: true, createdAt: "t", updatedAt: "t" },
+      { id: "cat-digital", name: "Digital Cameras", parentId: "cat-camera", displayOrder: 0, isActive: true, createdAt: "t", updatedAt: "t" },
+      { id: "cat-film", name: "Film Cameras", parentId: "cat-camera", displayOrder: 1, isActive: true, createdAt: "t", updatedAt: "t" },
+      { id: "cat-pen", name: "Pens", displayOrder: 1, isActive: true, createdAt: "t", updatedAt: "t" },
+    ], total: 4, page: 1, pageSize: 100 });
+    const user = userEvent.setup();
+    render(<StockPage />);
+    await screen.findByText("Parker Pen");
+    const select = screen.getByLabelText("Category");
+    await user.selectOptions(select, "cat-digital");
+    expect(screen.getByText("Canon IXUS Digital")).toBeInTheDocument();
+    expect(screen.queryByText("Konica Film Camera")).not.toBeInTheDocument();
+    expect(screen.queryByText("Parker Pen")).not.toBeInTheDocument();
+    await user.selectOptions(select, "cat-camera");
+    expect(screen.getByText("Konica Film Camera")).toBeInTheDocument();
+    expect(screen.queryByText("Parker Pen")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Last Month" }));
+    expect(screen.getByText("No products match these filters.")).toBeInTheDocument();
   });
 });
