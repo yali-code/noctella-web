@@ -60,9 +60,13 @@ export function finalizeInternalOrderInTransaction(
   let subtotal = 0;
   const itemRows = [] as any[];
   const resolved = pricingContext === "noctella_web" ? resolveNoctellaWebOrder(input.items,products) : null;
+  // A marketplace-report sale already happened on eBay/Etsy: the ERP publication status and price do not apply,
+  // but the stock check and the canonical stock movement below stay exactly the same.
+  const marketplaceReport = pricingContext === "marketplace_report";
   for (const line of input.items) {
     const p = products.find((x: any) => x.id === line.productId);
-    if (!resolved && (!p || p.status !== ProductStatus.Published)) throw new BadRequestError("Orders can only include published products");
+    if (marketplaceReport && (!p || p.status === ProductStatus.Archived)) throw new BadRequestError("Archived products cannot receive a marketplace sale");
+    if (!resolved && !marketplaceReport && (!p || p.status !== ProductStatus.Published)) throw new BadRequestError("Orders can only include published products");
     if (!resolved && p.stockQuantity < line.quantity) throw new TerminalStockUnavailableError();
     // Sprint 137 Required Fix: before priceEur became nullable this raw fallback was always safe.
     // A legitimately Published Product may now have priceEur:null. The canonical path (used only
@@ -73,7 +77,8 @@ export function finalizeInternalOrderInTransaction(
     // pricing for non-Noctella-Web internal orders" below, which proves this is the established,
     // intentional contract, not an oversight). The only correction needed is to never let
     // arithmetic run against a null price - fail closed with an explicit error instead.
-    const resolvedLine=resolved?.lines.find(x=>x.product.id===line.productId); const unitPrice = resolvedLine?.unitPrice ?? p.priceEur;
+    const resolvedLine=resolved?.lines.find(x=>x.product.id===line.productId); const unitPrice = marketplaceReport ? line.unitPriceEur : resolvedLine?.unitPrice ?? p.priceEur;
+    if (marketplaceReport && (typeof unitPrice !== "number" || !Number.isFinite(unitPrice) || unitPrice < 0)) throw new BadRequestError("Marketplace sale price is required");
     if (unitPrice == null) throw new BadRequestError("Product has no valid price");
     subtotal += unitPrice * line.quantity;
     const productTitle = resolvedLine?.title ?? p.title;
@@ -81,7 +86,10 @@ export function finalizeInternalOrderInTransaction(
   }
   const subtotalCents = toEurCents(subtotal);
   if (codPending && toEurCents(input.subtotalAmount) !== subtotalCents) throw new CheckoutPriceChangedError();
-  if (!codPending && (toEurCents(input.subtotalAmount) !== subtotalCents || toEurCents(input.totalAmount) !== subtotalCents)) { if(pricingContext==="noctella_web") throw new TerminalCheckoutPriceChangedError(); throw new BadRequestError("Submitted totals do not match current product prices"); }
+  const reportShipping = marketplaceReport ? input.shippingAmountEur ?? 0 : 0;
+  if (marketplaceReport && (!Number.isFinite(reportShipping) || reportShipping < 0)) throw new BadRequestError("Marketplace shipping amount is invalid");
+  if (marketplaceReport && (toEurCents(input.subtotalAmount) !== subtotalCents || toEurCents(input.totalAmount) !== subtotalCents + toEurCents(reportShipping))) throw new BadRequestError("Submitted totals do not match the marketplace sale");
+  if (!codPending && !marketplaceReport && (toEurCents(input.subtotalAmount) !== subtotalCents || toEurCents(input.totalAmount) !== subtotalCents)) { if(pricingContext==="noctella_web") throw new TerminalCheckoutPriceChangedError(); throw new BadRequestError("Submitted totals do not match current product prices"); }
   if (pricingContext === "noctella_web" && !codPending && (!paidSession || paidSession.currency !== "EUR" || toEurCents(paidSession.amount) !== subtotalCents)) throw new TerminalCheckoutPriceChangedError();
   if (codPending && (input.status !== OrderStatus.Pending || input.paymentStatus !== PaymentStatus.Pending || input.paymentProvider !== PaymentProvider.CashOnDelivery || input.paymentReference)) throw new BadRequestError("Invalid Cash on Delivery order state");
   // Sprint 134: shipping resolution is scoped to the COD checkout path only - Stripe's own
@@ -90,7 +98,7 @@ export function finalizeInternalOrderInTransaction(
   // desynchronize from an Order.totalAmount that silently grew to include shipping. Extending
   // shipping into the Stripe/canonical path is out of this Sprint's approved scope (Stripe remains
   // preserved, not redesigned) and is left for a future sprint if Stripe is ever re-activated.
-  let shippingAmount = 0; let shippingMethodId: string | undefined; let shippingMethodLabel: string | undefined;
+  let shippingAmount = marketplaceReport ? toEurCents(reportShipping) / 100 : 0; let shippingMethodId: string | undefined; let shippingMethodLabel: string | undefined;
   if (codPending) {
     const allMethods = repositories.shippingMethods.list() as unknown as any[];
     const activeMethods = repositories.shippingMethods.listActive() as unknown as any[];

@@ -10,6 +10,7 @@ export interface EbayStatementRowRecord {
   customLabel: string | null;
   shipCountry: string | null;
   shipCity: string | null;
+  quantity: number | null;
   itemSubtotalUsd: number;
   shippingUsd: number;
   ebayTaxUsd: number;

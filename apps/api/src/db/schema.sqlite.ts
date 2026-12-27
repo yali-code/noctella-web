@@ -1107,8 +1107,15 @@ export const ebayStatementImports = sqliteTable("ebay_statement_imports", {
 });
 export const ebayStatementRows = sqliteTable("ebay_statement_rows", {
   id: text("id").primaryKey(), rowType: text("row_type").notNull(), transactionDate: text("transaction_date").notNull(),
-  orderNumber: text("order_number"), transactionId: text("transaction_id"), referenceId: text("reference_id"), itemId: text("item_id"), title: text("title"), customLabel: text("custom_label"), shipCountry: text("ship_country"), shipCity: text("ship_city"),
+  orderNumber: text("order_number"), transactionId: text("transaction_id"), referenceId: text("reference_id"), itemId: text("item_id"), title: text("title"), customLabel: text("custom_label"), shipCountry: text("ship_country"), shipCity: text("ship_city"), quantity: integer("quantity"),
   itemSubtotalUsd: real("item_subtotal_usd").notNull().default(0), shippingUsd: real("shipping_usd").notNull().default(0), ebayTaxUsd: real("ebay_tax_usd").notNull().default(0), feesUsd: real("fees_usd").notNull().default(0), grossUsd: real("gross_usd").notNull().default(0), netEur: real("net_eur").notNull().default(0),
   exchangeRate: real("exchange_rate"), fundsStatus: text("funds_status"), payoutId: text("payout_id"), payoutDate: text("payout_date"), description: text("description"),
   createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`), updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
 }, (table) => [index("idx_ebay_statement_rows_date").on(table.transactionDate, table.rowType), index("idx_ebay_statement_rows_order").on(table.orderNumber)]);
+
+export const marketplaceReportSales = sqliteTable("marketplace_report_sales", {
+  id: text("id").primaryKey(), channel: text("channel").notNull(), sourceRowId: text("source_row_id").notNull(), saleDate: text("sale_date").notNull(), decision: text("decision").notNull(), currency: text("currency").notNull(),
+  orderNumber: text("order_number"), title: text("title"), customLabel: text("custom_label"), listingId: text("listing_id"), productId: text("product_id"), matchMethod: text("match_method"), internalOrderId: text("internal_order_id"), marketplaceOrderId: text("marketplace_order_id"), shipCountry: text("ship_country"), shipCity: text("ship_city"),
+  itemSubtotal: real("item_subtotal"), shipping: real("shipping"), fxRate: real("fx_rate"), subtotalEur: real("subtotal_eur"), shippingEur: real("shipping_eur"), marketplaceFeeEur: real("marketplace_fee_eur"), adFeeEur: real("ad_fee_eur"),
+  createdAt: text("created_at").notNull().default(sql`(CURRENT_TIMESTAMP)`), updatedAt: text("updated_at").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+}, (table) => [index("idx_marketplace_report_sales_channel_date").on(table.channel, table.saleDate), index("idx_marketplace_report_sales_order").on(table.internalOrderId)]);
