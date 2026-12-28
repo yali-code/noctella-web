@@ -39,6 +39,10 @@ describe("SKU candidates", () => {
   it("reads a SKU behind a display prefix and keeps exact SKUs", () => {
     expect(skuCandidates("DEC · NOC-000119")).toContain("NOC-000119");
     expect(skuCandidates("Cam-dig-0001")).toContain("CAM-DIG-0001");
+    expect(skuCandidates("NOC-0002")).toContain("NOC-000002");
+    expect(skuCandidates("noc 2")).toContain("NOC-000002");
+    expect(skuCandidates("DEC · NOC-000119")).not.toContain("NOC-000000");
+    expect(skuCandidates("XNOC-0002")).not.toContain("NOC-000002");
     expect(skuCandidates(null)).toEqual([]);
   });
 });

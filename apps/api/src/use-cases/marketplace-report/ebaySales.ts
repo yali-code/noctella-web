@@ -42,12 +42,13 @@ const money = (value: number) => Math.round(value * 100) / 100;
 const lineId = (row: EbayStatementRowRecord) => `ebay:${row.transactionId ?? row.id}`;
 const words = (text: string) => new Set(text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((word) => word.length > 2));
 
-/** A Custom label may carry a display prefix ("DEC · NOC-000119"); any piece equal to a product SKU counts. */
+/** A Custom label may carry a display prefix ("DEC · NOC-000119") or a short NOC form ("NOC-0002"); any piece equal to a product SKU counts. */
 export function skuCandidates(label: string | null): string[] {
   if (!label) return [];
   const pieces = new Set<string>([label.trim()]);
   for (const piece of label.split(/[·|]/)) if (piece.trim()) pieces.add(piece.trim());
-  for (const match of label.matchAll(/NOC-\d{6}/gi)) pieces.add(match[0]);
+  // Old SKUs are NOC- plus six digits; a shorter form on the listing ("NOC-0002", "NOC 2") means the same SKU.
+  for (const match of label.matchAll(/\bNOC[\s-]*(\d{1,6})(?!\d)/gi)) pieces.add(`NOC-${match[1].padStart(6, "0")}`);
   return [...pieces].map((piece) => piece.toUpperCase());
 }
 
