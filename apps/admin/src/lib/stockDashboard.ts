@@ -36,6 +36,24 @@ export function openingStockMovement(productId: string, movements: StockMovement
     ordered.find((m) => m.type === "manual_adjustment" && m.note === "Product creation stock quantity");
 }
 
+/**
+ * Old SKUs are stored as NOC- plus six digits (NOC-000002). A search typed in a
+ * shorter form ("noc-0002", "NOC 2", "noc2") is read as that full SKU.
+ * Returns the full SKU in lower case, or null if the text is not a NOC number.
+ */
+export function fullNocSku(text: string): string | null {
+  const match = /^noc[\s-]*0*(\d{1,6})$/i.exec(text.trim());
+  return match ? `noc-${match[1].padStart(6, "0")}` : null;
+}
+
+/** Search across title, SKU and category; a NOC number in any form finds exactly that SKU. */
+export function matchesStockSearch(fields: { title?: string | null; sku?: string | null; category?: string | null }, query: string): boolean {
+  const noc = fullNocSku(query);
+  if (noc) return fields.sku?.trim().toLocaleLowerCase() === noc;
+  const q = query.trim().toLocaleLowerCase();
+  return [fields.title, fields.sku, fields.category].some((value) => value?.toLocaleLowerCase().includes(q));
+}
+
 export interface StockRow { product: ProductListItem; opening?: StockMovement }
 export async function loadStockDashboard(): Promise<{ rows: StockRow[]; categories: Category[] }> {
   const [products, movements, categories] = await Promise.all([

@@ -3,7 +3,7 @@
 import { categoryHierarchy, categorySubtreeIds } from "@noctella/shared";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { filterStockRows, loadStockDashboard, stockDate, stockPeriodBounds, stockSummary, type StockPeriod, type StockRow } from "@/lib/stockDashboard";
+import { filterStockRows, loadStockDashboard, matchesStockSearch, stockDate, stockPeriodBounds, stockSummary, type StockPeriod, type StockRow } from "@/lib/stockDashboard";
 import { formatEur } from "@/lib/productCardDomain";
 import type { Category } from "@/lib/types";
 
@@ -36,7 +36,7 @@ export default function StockPage() {
   // A parent category also shows the products of its subcategories.
   const categoryIds = categoryId ? new Set(categorySubtreeIds(hierarchy, categoryId)) : null;
   const visible = (query
-    ? rows.filter(({ product: item }) => [item.title, item.sku, categoryName(item.categoryId)].some((value) => value?.toLocaleLowerCase().includes(query)))
+    ? rows.filter(({ product: item }) => matchesStockSearch({ title: item.title, sku: item.sku, category: categoryName(item.categoryId) }, query))
     : filterStockRows(rows, period, now, start, end)
   ).filter(({ product: item }) => !categoryIds || (item.categoryId != null && categoryIds.has(item.categoryId)));
   const invalidRange = !query && period === "custom" && !stockPeriodBounds(period, now, start, end);
@@ -87,7 +87,7 @@ export default function StockPage() {
                 <td style={cell}>{item.title}</td>
                 <td style={cell}>{item.stockQuantity}</td>
                 <td style={cell}>{categoryName(item.categoryId)}</td>
-                <td style={cell}>{item.sku}</td>
+                <td style={{ ...cell, whiteSpace: "nowrap" }}>{item.sku}</td>
                 <td style={cell}>{stockDate(opening?.createdAt)}</td>
                 <td style={cell}>{item.status}</td>
                 <td style={cell}>
