@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StockMovement } from "@noctella/shared";
 import { api } from "./api";
-import { allPages, allStockMovements, filterStockRows, loadStockDashboard, openingStockMovement, stockPeriodBounds, stockSummary, type StockRow } from "./stockDashboard";
+import { allPages, allStockMovements, filterStockRows, fullNocSku, matchesStockSearch, loadStockDashboard, openingStockMovement, stockPeriodBounds, stockSummary, type StockRow } from "./stockDashboard";
 
 afterEach(() => vi.restoreAllMocks());
 const movement = (id: string, date: Date, extra = {}): StockMovement => ({ id: `m-${id}`, productId: id, createdAt: date.toISOString(), type: "manual_adjustment", stockBefore: 1, quantityDelta: 1, stockAfter: 1, idempotencyKey: `product-create-stock:${id}`, ...extra } as StockMovement);
@@ -75,5 +75,23 @@ describe("complete paginated stock reads", () => {
     await expect(allPages(read)).rejects.toThrow("pagination is incomplete");
     const repeat = vi.fn().mockImplementation(async (page) => ({ items: [{ id: "1" }], page, pageSize: 1, total: 2 }));
     await expect(allPages(repeat)).rejects.toThrow("changed during loading");
+  });
+});
+
+describe("stock search for old NOC SKUs", () => {
+  it("reads short NOC forms as the full six-digit SKU", () => {
+    expect(fullNocSku("noc-0002")).toBe("noc-000002");
+    expect(fullNocSku(" NOC 2 ")).toBe("noc-000002");
+    expect(fullNocSku("noc000138")).toBe("noc-000138");
+    expect(fullNocSku("0002")).toBeNull();
+    expect(fullNocSku("CAM-DIG-0002")).toBeNull();
+  });
+
+  it("finds exactly that SKU for a NOC number, and searches text otherwise", () => {
+    const item = (sku: string) => ({ title: "Camera", sku, category: "Digital Cameras" });
+    expect(matchesStockSearch(item("NOC-000002"), "noc-0002")).toBe(true);
+    expect(matchesStockSearch(item("NOC-000027"), "noc-0002")).toBe(false);
+    expect(matchesStockSearch(item("Cam-dig-0002"), "cam-dig")).toBe(true);
+    expect(matchesStockSearch(item("NOC-000010"), "digital")).toBe(true);
   });
 });
