@@ -1263,6 +1263,7 @@ CREATE TABLE IF NOT EXISTS ebay_statement_rows (
   custom_label TEXT,
   ship_country TEXT,
   ship_city TEXT,
+  quantity INTEGER,
   item_subtotal_usd REAL NOT NULL DEFAULT 0,
   shipping_usd REAL NOT NULL DEFAULT 0,
   ebay_tax_usd REAL NOT NULL DEFAULT 0,
@@ -1279,3 +1280,33 @@ CREATE TABLE IF NOT EXISTS ebay_statement_rows (
 );
 CREATE INDEX IF NOT EXISTS idx_ebay_statement_rows_date ON ebay_statement_rows(transaction_date, row_type);
 CREATE INDEX IF NOT EXISTS idx_ebay_statement_rows_order ON ebay_statement_rows(order_number);
+
+CREATE TABLE IF NOT EXISTS marketplace_report_sales (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  source_row_id TEXT NOT NULL,
+  sale_date TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  order_number TEXT,
+  title TEXT,
+  custom_label TEXT,
+  listing_id TEXT,
+  product_id TEXT,
+  match_method TEXT,
+  internal_order_id TEXT,
+  marketplace_order_id TEXT,
+  ship_country TEXT,
+  ship_city TEXT,
+  item_subtotal REAL,
+  shipping REAL,
+  fx_rate REAL,
+  subtotal_eur REAL,
+  shipping_eur REAL,
+  marketplace_fee_eur REAL,
+  ad_fee_eur REAL,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE INDEX IF NOT EXISTS idx_marketplace_report_sales_channel_date ON marketplace_report_sales(channel, sale_date);
+CREATE INDEX IF NOT EXISTS idx_marketplace_report_sales_order ON marketplace_report_sales(internal_order_id);

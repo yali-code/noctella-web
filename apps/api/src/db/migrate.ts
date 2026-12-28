@@ -18,6 +18,9 @@ export function ensureSchema(sqlite: Database.Database): void {
   ensureInstagramPublishAttempts(sqlite);
   ensureMarketplaceSyncTables(sqlite);
   ensureStockSyncTables(sqlite);
+  // eBay statement rows saved before the marketplace sales import did not keep the sold quantity.
+  const ebayStatementColumns = sqlite.prepare("PRAGMA table_info(ebay_statement_rows)").all() as Array<{ name: string }>;
+  if (!ebayStatementColumns.some((column) => column.name === "quantity")) sqlite.exec("ALTER TABLE ebay_statement_rows ADD COLUMN quantity INTEGER");
   const jobColumns = sqlite.prepare("PRAGMA table_info(background_jobs)").all() as Array<{ name: string }>;
   if (!jobColumns.some((column) => column.name === "claim_token")) {
     sqlite.exec("ALTER TABLE background_jobs ADD COLUMN claim_token TEXT");

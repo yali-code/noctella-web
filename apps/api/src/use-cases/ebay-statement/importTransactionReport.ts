@@ -46,6 +46,7 @@ function toRecord(row: EbayReportRow): EbayStatementRowRecord {
     customLabel: blank(row["Custom label"]),
     shipCountry: blank(row["Ship to country"]),
     shipCity: blank(row["Ship to city"]),
+    quantity: row.Type === "Order" ? Number.parseInt(row.Quantity, 10) || null : null,
     itemSubtotalUsd: stored(amount(row["Item subtotal"])),
     shippingUsd: stored(amount(row["Shipping and handling"])),
     ebayTaxUsd: stored(amount(row["eBay collected tax"])),

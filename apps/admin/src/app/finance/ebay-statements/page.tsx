@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ReportSalesToStock from "./ReportSalesToStock";
 
 interface Order {
   orderNumber: string; transactionId: string; date: string; title: string; customLabel: string | null; shipToCountry: string | null;
@@ -24,7 +25,7 @@ const cell: React.CSSProperties = { padding: "5px 8px", borderBottom: "1px solid
 const number = (value: number) => value.toFixed(2);
 const FUNDS: Record<string, string> = { paid_out: "Paid out", on_hold: "On hold", awaiting_payout: "Awaiting payout" };
 
-/** Reads a report, then saves it to the eBay finance records on request. Stock never changes here. */
+/** Reads a report, then saves it to the eBay finance records on request. Stock changes only through "Sales to stock". */
 export default function EbayStatementsPage() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -32,6 +33,7 @@ export default function EbayStatementsPage() {
   const [busy, setBusy] = useState(false);
   const [months, setMonths] = useState<Month[]>([]);
   const [saved, setSaved] = useState<ImportResult | null>(null);
+  const [salesRefresh, setSalesRefresh] = useState(0);
 
   const loadMonths = useCallback(async () => {
     const res = await fetch("/api/erp/ebay-statements/months");
@@ -55,6 +57,7 @@ export default function EbayStatementsPage() {
       if (!res.ok) throw new Error(body?.error ?? "The report could not be saved");
       setSaved(body as ImportResult);
       await loadMonths();
+      setSalesRefresh((value) => value + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "The report could not be saved");
     } finally {
@@ -86,13 +89,14 @@ export default function EbayStatementsPage() {
   return (
     <main>
       <h1>eBay Statements</h1>
-      <p>Preview first, then save to the finance records. Saving the same report again creates no duplicates. Stock does not change.</p>
+      <p>Preview first, then save to the finance records. Saving the same report again creates no duplicates. Saving does not change stock; sales reduce stock only in Sales to stock below.</p>
       <label>
         Transaction report (CSV, 5 MB max){" "}
         <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </label>{" "}
       <button type="button" disabled={!file || busy} onClick={handlePreview}>{busy ? "Reading..." : "Preview"}</button>
       {error && <p role="alert" style={{ color: "#c86a6a" }}>{error}</p>}
+      <ReportSalesToStock refreshKey={salesRefresh} />
       {months.length > 0 && (
         <>
           <h2>Saved months</h2>

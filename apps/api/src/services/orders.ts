@@ -71,6 +71,18 @@ export async function createOrder(db:DbClient,input:CreateOrderInput,options:{ e
 
   return result;
 }
+/**
+ * A sale already completed on a marketplace and imported from its report. It goes through the same canonical
+ * order use case (same stock check, same stock movement, same idempotency) with the report as price authority.
+ * No payment session: the marketplace collected the money. No invoice draft: the marketplace sale is invoiced there.
+ */
+export async function createMarketplaceReportOrder(db:DbClient,input:{ idempotencyKey:string; paymentReference:string; country:string; city:string; notes:string; items:Array<{productId:string;unitPriceEur:number}>; shippingAmountEur:number }):Promise<OrderWithItems>{
+  const subtotal=input.items.reduce((total,item)=>total+Math.round(item.unitPriceEur*100),0)/100;
+  const address={ fullName:"Marketplace buyer", line1:"Marketplace", city:input.city||"Marketplace", postalCode:"00000", country:input.country||"Unknown" };
+  const result=await createInternalOrderUseCase(uow(db),undefined,undefined,undefined,orderDriver(),undefined,"marketplace_report",undefined,durableSync).execute({ orderDraftId:input.idempotencyKey, idempotencyKey:input.idempotencyKey, channel:"Internal", guestEmail:"marketplace@example.invalid", status:OrderStatus.Processing, paymentStatus:PaymentStatus.Paid, paymentProvider:"marketplace", paymentReference:input.paymentReference, currency:"EUR", billingAddress:address as any, shippingAddress:address as any, subtotalAmount:subtotal, totalAmount:Math.round((subtotal+input.shippingAmountEur)*100)/100, shippingAmountEur:input.shippingAmountEur, notes:input.notes, items:input.items.map(item=>({ productId:item.productId, quantity:1, unitPriceEur:item.unitPriceEur })) }) as unknown as OrderWithItems;
+  await dispatchDueStockSyncOutboxEvents(db,"marketplace-report-post-commit",Math.max(1,(result.items as unknown[]).length)).catch(()=>undefined);
+  return result;
+}
 export async function createCashOnDeliveryOrder(db:DbClient,input:CreateCashOnDeliveryOrderInput & { customerId?: string }):Promise<OrderWithItems>{ const result=await createCashOnDeliveryOrderUseCase(uow(db),undefined,undefined,undefined,orderDriver(),durableSync).execute(input) as unknown as OrderWithItems; await dispatchDueStockSyncOutboxEvents(db,"cod-post-commit",Math.max(1,(result.items as unknown[]).length)).catch(()=>undefined); return result; }
 /**
  * Sprint 134: public, non-mutating shipping-options quote - delegates entirely to the canonical
