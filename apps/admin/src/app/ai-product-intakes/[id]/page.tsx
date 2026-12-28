@@ -21,6 +21,8 @@ import { IntakeDangerZone } from "./IntakeDangerZone";
 export default function AiProductIntakeDetailPage({ params }: { params: { id: string } }) {
   const [intake, setIntake] = useState<AiProductIntake | null>(null);
   const [photos, setPhotos] = useState<AiIntakePhoto[]>([]);
+  // The owner's chosen main photo; until one is chosen (or if it was deleted) the first staged photo is used.
+  const [chosenMainPhotoId, setChosenMainPhotoId] = useState<string | null>(null);
   const [proposal, setProposal] = useState<AiIntakeProposalReview | null>(null);
   const [proposalChecked, setProposalChecked] = useState(false);
   /** Sprint 97 correction: a genuine non-404 proposal-load failure, distinct from "not generated
@@ -88,6 +90,8 @@ export default function AiProductIntakeDetailPage({ params }: { params: { id: st
   if (error && !intake) return <p style={{ color: "#c86a6a" }}>{error}</p>;
   if (loading || !intake || !proposalChecked) return <p style={{ color: "var(--noctella-aged-bronze)" }}>Loading...</p>;
 
+  const mainPhotoId = photos.some((photo) => photo.id === chosenMainPhotoId) ? chosenMainPhotoId : photos[0]?.id ?? null;
+
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -124,7 +128,14 @@ export default function AiProductIntakeDetailPage({ params }: { params: { id: st
 
       <IntakeWarehouseFactsSection intake={intake} hasProposal={proposal !== null} onIntakeChanged={reloadIntake} />
 
-      <IntakePhotoSection intakeId={intake.id} intakeStatus={intake.status} photos={photos} onPhotosChanged={refreshPhotosAndProposal} />
+      <IntakePhotoSection
+        intakeId={intake.id}
+        intakeStatus={intake.status}
+        photos={photos}
+        onPhotosChanged={refreshPhotosAndProposal}
+        mainPhotoId={mainPhotoId}
+        onMainPhotoChange={intake.resultProductId ? undefined : setChosenMainPhotoId}
+      />
 
       {proposalLoadError ? (
         <div className="noctella-panel" style={{ padding: 20, marginBottom: 20 }}>
@@ -150,6 +161,7 @@ export default function AiProductIntakeDetailPage({ params }: { params: { id: st
         intakeId={intake.id}
         intake={intake}
         photos={photos}
+        mainPhotoId={mainPhotoId}
         proposal={proposal}
         onIntakeChanged={reloadIntake}
         onPhotosReload={reloadPhotos}

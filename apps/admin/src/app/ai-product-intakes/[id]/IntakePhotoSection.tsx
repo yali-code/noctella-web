@@ -10,6 +10,10 @@ interface Props {
   intakeStatus: AiProductIntakeStatus;
   photos: AiIntakePhoto[];
   onPhotosChanged: () => Promise<AiIntakePhoto[]>;
+  /** The photo that becomes the product's main photo at Stock Acceptance. */
+  mainPhotoId?: string | null;
+  /** Omitted once the product exists: from then on the main photo is changed on the product's Photos page. */
+  onMainPhotoChange?: (photoId: string) => void;
 }
 
 /**
@@ -18,7 +22,7 @@ interface Props {
  * URL exists for staged photos) - object URLs are revoked whenever the photo
  * list changes and on unmount, never left dangling.
  */
-export function IntakePhotoSection({ intakeId, intakeStatus, photos, onPhotosChanged }: Props) {
+export function IntakePhotoSection({ intakeId, intakeStatus, photos, onPhotosChanged, mainPhotoId, onMainPhotoChange }: Props) {
   const [objectUrls, setObjectUrls] = useState<Record<string, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<File[]>([]);
@@ -143,6 +147,13 @@ export function IntakePhotoSection({ intakeId, intakeStatus, photos, onPhotosCha
             ) : (
               <div style={{ width: "100%", height: 100, background: "var(--noctella-night-navy)", borderRadius: 4 }} />
             )}
+            {photo.id === mainPhotoId ? (
+              <p style={{ fontSize: 11, margin: "6px 0 0", color: "var(--noctella-antique-gold)" }}>★ Main photo</p>
+            ) : onMainPhotoChange ? (
+              <button type="button" onClick={() => onMainPhotoChange(photo.id)} style={{ ...secondaryButtonStyle, fontSize: 11, marginTop: 6 }}>
+                Make main photo
+              </button>
+            ) : null}
             {canDelete &&
               (confirmDeleteId === photo.id ? (
                 <div style={{ marginTop: 6 }}>

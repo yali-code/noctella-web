@@ -326,6 +326,26 @@ describe("ApplyAndFinalizeSection (Sprint 137: warehouse-simplified Stock Accept
       expect(screen.queryByRole("button", { name: "Finalize Photos" })).not.toBeInTheDocument();
     });
 
+    it("sends the owner's chosen main photo when finalizing photos", async () => {
+      const user = userEvent.setup();
+      mockCategories();
+      vi.spyOn(aiProductIntakesLib.aiProductIntakesApi, "acceptIntoStock").mockResolvedValue({ id: "product-9" } as any);
+      const finalizeSpy = vi.spyOn(aiProductIntakesLib.aiProductIntakesApi, "finalizePhotos").mockResolvedValue({} as any);
+      render(
+        <ApplyAndFinalizeSection
+          intakeId="intake-1"
+          intake={intake()}
+          photos={[]}
+          mainPhotoId="photo-2"
+          proposal={proposal}
+          onIntakeChanged={vi.fn().mockResolvedValue(intake())}
+          onPhotosReload={vi.fn().mockResolvedValue([])}
+        />,
+      );
+      await acceptFlow(user);
+      await waitFor(() => expect(finalizeSpy).toHaveBeenCalledWith("intake-1", "photo-2"));
+    });
+
     it("if Finalize fails after a successful Stock Acceptance, it does NOT report Stock Acceptance itself as failed, does NOT re-call Stock Acceptance, and exposes a Retry action instead", async () => {
       const user = userEvent.setup();
       mockCategories();

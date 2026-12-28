@@ -195,4 +195,23 @@ describe("IntakePhotoSection (Sprint 97)", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Upload photo" })).toBeDisabled());
     expect(uploadSpy).toHaveBeenCalledTimes(2);
   });
+  it("marks the main photo and lets the owner choose another one", async () => {
+    vi.spyOn(aiProductIntakesLib.aiProductIntakesApi, "fetchPhotoContent").mockResolvedValue(new Blob(["x"]));
+    const onMainPhotoChange = vi.fn();
+    const second = { ...photo, id: "photo-2", originalFilename: "b.png" };
+    render(
+      <IntakePhotoSection intakeId="intake-1" intakeStatus={AiProductIntakeStatus.Open} photos={[photo, second]} onPhotosChanged={vi.fn().mockResolvedValue([])} mainPhotoId="photo-1" onMainPhotoChange={onMainPhotoChange} />,
+    );
+    expect(screen.getByText("★ Main photo")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Make main photo" }));
+    expect(onMainPhotoChange).toHaveBeenCalledWith("photo-2");
+  });
+
+  it("shows no main photo choice once the product exists", () => {
+    vi.spyOn(aiProductIntakesLib.aiProductIntakesApi, "fetchPhotoContent").mockResolvedValue(new Blob(["x"]));
+    render(
+      <IntakePhotoSection intakeId="intake-1" intakeStatus={AiProductIntakeStatus.Open} photos={[photo, { ...photo, id: "photo-2" }]} onPhotosChanged={vi.fn().mockResolvedValue([])} mainPhotoId="photo-1" />,
+    );
+    expect(screen.queryByRole("button", { name: "Make main photo" })).not.toBeInTheDocument();
+  });
 });
