@@ -127,8 +127,6 @@ export default function ProductPhotosPage({ params }: { params: { id: string } }
       <Link href={`/products/${params.id}`}>← Back to product</Link>
       <h1>Manage Photos — {product.title}</h1>
       {message && <p role={/failed/i.test(message) ? "alert" : "status"} aria-live="polite" style={{ color: "#c86a6a" }}>{message}</p>}
-      <EtsyMediaPreview photos={product.photos} loading={previewState === "loading"} error={previewState === "error"} />
-      <button type="button" disabled={activeOperation !== null || previewState === "loading"} onClick={() => { void reloadPhotos(); }}>Reload product photos</button>
       <form onSubmit={uploadPhotos} className="noctella-panel" style={{ padding: 20, margin: "20px 0", display: "grid", gap: 12 }}>
         <input
           type="file"
@@ -151,7 +149,7 @@ export default function ProductPhotosPage({ params }: { params: { id: string } }
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={resolveApiAssetUrl(photo.thumbnailUrl)} alt={photo.altText ?? product.title} style={{ width: 96, height: 96, objectFit: "cover" }} />
             <div style={{ flex: 1 }}>
-              <strong>{photo.isPrimary ? "Primary" : `Photo ${index + 1}`}</strong>
+              <strong>{photo.isPrimary ? "★ Primary (main photo)" : `Photo ${index + 1}`}</strong>
               <label>Alt text<input aria-label={`Alt text for ${photo.filename}`} value={altDrafts[photo.id] ?? ""} onChange={(event) => setAltDrafts((current) => ({ ...current, [photo.id]: event.target.value }))} disabled={activeOperation !== null} /></label>
               <button onClick={() => saveAltText(photo.id)} disabled={activeOperation !== null || (altDrafts[photo.id] ?? "") === (photo.altText ?? "")}>Save alt text</button>
               <small>{photo.width}×{photo.height} · {photo.mimeType}</small>
@@ -162,6 +160,11 @@ export default function ProductPhotosPage({ params }: { params: { id: string } }
             <button onClick={() => remove(photo.id)} disabled={activeOperation !== null}>Delete</button>
           </div>
         ))}
+      </div>
+      {/* The photo list (main photo, order) comes first; the Etsy preview is reference only. */}
+      <div style={{ marginTop: 24 }}>
+        <EtsyMediaPreview photos={product.photos} loading={previewState === "loading"} error={previewState === "error"} />
+        <button type="button" disabled={activeOperation !== null || previewState === "loading"} onClick={() => { void reloadPhotos(); }}>Reload product photos</button>
       </div>
     </div>
   );

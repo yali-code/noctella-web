@@ -20,6 +20,8 @@ interface Props {
   intakeId: string;
   intake: AiProductIntake;
   photos: AiIntakePhoto[];
+  /** Chosen in the photo section; becomes the product's primary photo. */
+  mainPhotoId?: string | null;
   proposal: AiIntakeProposalReview | null;
   onIntakeChanged: () => Promise<AiProductIntake>;
   onPhotosReload: () => Promise<AiIntakePhoto[]>;
@@ -52,7 +54,7 @@ function toOptionalField(value: string): string | undefined {
  * never fabricates a failure of the already-successful accept, and exposes a minimal
  * "Retry photo finalization" recovery action instead.
  */
-export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, onIntakeChanged, onPhotosReload }: Props) {
+export function ApplyAndFinalizeSection({ intakeId, intake, photos, mainPhotoId, proposal, onIntakeChanged, onPhotosReload }: Props) {
   const router = useRouter();
   const [categories, setCategories] = useState<StockCategoryOption[]>([]);
   const [categoryId, setCategoryId] = useState("");
@@ -130,13 +132,13 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
       ? `The AI-suggested category${suggestedOption ? ` "${suggestedOption.path}"` : ""} cannot be used for Stock Acceptance. Select a subcategory manually.`
       : null;
 
-  /** Sprint 137: reuses the existing finalize-photos contract unchanged - omitting
-   * primaryIntakePhotoId relies on its existing default-to-first-staged-photo behavior. */
+  /** Sprint 137: reuses the existing finalize-photos contract. The owner's chosen main
+   * photo is sent as primaryIntakePhotoId; without one the backend uses the first staged photo. */
   async function runFinalize(productId: string) {
     setFinalizing(true);
     setFinalizeError(null);
     try {
-      await aiProductIntakesApi.finalizePhotos(intakeId);
+      await (mainPhotoId ? aiProductIntakesApi.finalizePhotos(intakeId, mainPhotoId) : aiProductIntakesApi.finalizePhotos(intakeId));
       await onPhotosReload();
       await onIntakeChanged();
       router.push(`/products/${productId}/label`);
@@ -302,6 +304,11 @@ export function ApplyAndFinalizeSection({ intakeId, intake, photos, proposal, on
           {confirmAccept ? (
             <div style={{ marginTop: 8 }}>
               <p style={{ fontSize: 12 }}>Accept this item into stock?</p>
+              {photos.length > 1 && (
+                <p style={{ fontSize: 12, color: "var(--noctella-aged-bronze)" }}>
+                  Main photo: photo {Math.max(1, photos.findIndex((photo) => photo.id === mainPhotoId) + 1)} of {photos.length} (change it in the photo section above).
+                </p>
+              )}
               <button
                 onClick={handleAcceptIntoStock}
                 disabled={accepting || finalizing || !proposal || !categories.some(c => c.id === categoryId && c.stockAcceptanceAllowed) || !condition}
