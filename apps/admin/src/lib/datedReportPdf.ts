@@ -8,7 +8,7 @@ export function datedReportDocument(view:DatedReportView):TDocumentDefinitions {
       {text:view.rangeLabel,fontSize:10,margin:[0,0,0,5]},
       {text:`Generated: ${view.generatedAt} | ${view.rows.length} rows`,fontSize:8,margin:[0,0,0,10]},
       ...view.summary.map(text=>({text,bold:true,margin:[0,0,0,4] as [number,number,number,number]})),
-      {table:{headerRows:1,widths:view.headers.length===7?[103,64,"*",42,110,57,65]:[103,66,45,62,"*",35,63,40,100],
+      {table:{headerRows:1,widths:view.headers.length===7?[103,64,"*",42,110,57,65]:view.headers.length===9?[103,66,45,62,"*",35,63,40,100]:view.headers.map(h=>h==="Product title"?"*":"auto"),
         body:[view.headers.map(text=>({text,bold:true,fillColor:"#e7ebed"})),...view.rows]},layout:"lightHorizontalLines",margin:[0,10,0,12]},
       ...(view.rows.length?[]:[{text:"No records in the selected date range.",margin:[0,0,0,10] as [number,number,number,number]}]),
       ...view.notes.map(text=>({text,fontSize:8,margin:[0,0,0,5] as [number,number,number,number]}))]};
