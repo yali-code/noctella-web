@@ -12,3 +12,12 @@ describe.each(["stock-receipts","sales-activity"] as const)("%s real PDF output"
   const view=datedReportView(datedReportFixture(kind,0));expect(view.rows).toHaveLength(0);const bytes=await datedReportPdfBytes(view);expect(Buffer.from(bytes).subarray(0,5).toString()).toBe("%PDF-");
  },30000);
 });
+describe("current stock PDF keeps the on-screen list intact",()=>{
+ it("renders a real PDF and leaves the view rows as plain strings",async()=>{
+  const {currentStockView}=await import("./currentStockView");
+  const view=currentStockView({generatedAt:"2026-12-29T12:05:00.000Z",rows:[{id:"1",sku:"NOC-000001",title:"Camera",status:"draft",stockQuantity:1},{id:"2",sku:"NOC-000002",title:"Pen",status:"published",stockQuantity:1}]});
+  const before=JSON.parse(JSON.stringify(view.rows));
+  const bytes=await datedReportPdfBytes(view);expect(Buffer.from(bytes).subarray(0,5).toString()).toBe("%PDF-");
+  expect(view.rows).toEqual(before);for(const row of view.rows)for(const cell of row)expect(typeof cell).toBe("string");
+ },30000);
+});
